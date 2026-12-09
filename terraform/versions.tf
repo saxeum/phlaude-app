@@ -1,5 +1,21 @@
 terraform {
-  required_version = ">= 1.6"
+  required_version = ">= 1.10" # use_lockfile (S3 native locking)
+
+  # Remote state, created by ../bootstrap (run that module once, by hand,
+  # before the first `terraform init` here). `use_lockfile` is S3-native
+  # locking (Terraform >= 1.10) so no DynamoDB table is needed.
+  #
+  #   terraform init -migrate-state   # one-off, from local state
+  #
+  # The bucket name embeds this account id; if the account changes, re-run
+  # ../bootstrap and update this block.
+  backend "s3" {
+    bucket       = "phlaude-app-tfstate-619071335809"
+    key          = "phlaude-app/terraform.tfstate"
+    region       = "ap-southeast-2"
+    encrypt      = true
+    use_lockfile = true
+  }
 
   required_providers {
     aws = {
