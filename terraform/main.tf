@@ -90,17 +90,25 @@ resource "aws_route_table_association" "public" {
 }
 
 # ---------------------------------------------------------------- Security groups
+# CloudFront's VPC-origin traffic does not source from the VPC CIDR, so the ALB
+# must admit AWS's origin-facing prefix list (the documented way to allow a VPC
+# origin). Restricting to the VPC CIDR silently drops CloudFront: the connection
+# never reaches the ALB and the viewer gets a 504.
+data "aws_ec2_managed_prefix_list" "cloudfront_origin" {
+  name = "com.amazonaws.global.cloudfront.origin-facing"
+}
+
 resource "aws_security_group" "alb" {
   name        = "${var.project}-alb"
   description = "ALB ingress"
   vpc_id      = aws_vpc.main.id
 
   ingress {
-    description = "HTTPS from the CloudFront VPC origin"
-    from_port   = 443
-    to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = [aws_vpc.main.cidr_block]
+    description     = "HTTPS from CloudFront"
+    from_port       = 443
+    to_port         = 443
+    protocol        = "tcp"
+    prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront_origin.id]
   }
 
   egress {

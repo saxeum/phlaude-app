@@ -123,9 +123,9 @@ resource "aws_cloudfront_distribution" "main" {
   comment         = "${var.project} API"
 
   origin {
-    # Not resolved publicly — the VPC origin carries the connection — but it is
-    # the SNI name CloudFront presents, so the ALB certificate must match it.
-    domain_name = local.api_fqdn
+    # The VPC origin's own resource name (the ALB). The origin domain must have
+    # a publicly resolvable DNS name and, for HTTPS, match the origin cert.
+    domain_name = aws_lb.main.dns_name
     origin_id   = "alb"
 
     vpc_origin_config {
