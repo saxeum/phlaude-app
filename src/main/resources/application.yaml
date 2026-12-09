@@ -5,6 +5,22 @@ spring:
     # give in-flight requests time to finish when ECS stops the task
     timeout-per-shutdown-phase: 30s
 
+  # Shared MySQL store. Defaults target the docker-compose db for local work;
+  # on ECS these come from the task definition, pointing at RDS/Aurora.
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/phlaude}
+    username: ${DB_USERNAME:phlaude}
+    password: ${DB_PASSWORD:phlaude}
+    hikari:
+      # the DB is a hard dependency at boot; fail fast rather than serve with no store
+      initialization-fail-timeout: 60000
+
+  # Apply schema.sql on startup. Idempotent (CREATE TABLE IF NOT EXISTS) and the
+  # only DDL the app owns; a real deployment would use Flyway/Liquibase.
+  sql:
+    init:
+      mode: always
+
 server:
   # ECS/ALB will target this port; keep it explicit and overridable
   port: ${SERVER_PORT:8080}

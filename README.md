@@ -23,8 +23,8 @@ customers.yaml ──(openapi-generator)──▶ CustomersApi + model DTOs
 ```
 
 - Routing, request/response mapping and bean validation come from the spec.
-- `CustomerController` supplies only the behaviour; `CustomerService` is an
-  in-memory store standing in for a database.
+- `CustomerController` supplies only the behaviour; `CustomerService` is a
+  JDBC store backed by **MySQL**, so all app instances share one dataset.
 
 ## Endpoints
 
@@ -42,17 +42,46 @@ customers.yaml ──(openapi-generator)──▶ CustomersApi + model DTOs
 | --- | --- |
 | `mvn clean` | Deletes `target/`. |
 | `mvn compile` | Generates sources and compiles (codegen runs first). |
-| `mvn test` | Runs tests via surefire. |
+| `mvn test` | Runs tests via surefire. Integration tests spin up MySQL through Testcontainers, so **Docker must be running**. |
 | `mvn package` | Builds the executable Spring Boot jar. |
 | `mvn verify` | Full check: test + package. |
 | `mvn spring-boot:run` | Runs the app directly from the build. |
 
 ### Run it
 
+Two ways: run the app against a MySQL you start yourself, or let Docker Compose
+bring up both.
+
+**With Docker Compose** (db + app together):
+
 ```sh
+docker compose up --build        # app on :8080, MySQL on :3306
+docker compose up -d db          # just the database, if you'll run the app yourself
+```
+
+**With a local/other MySQL** — point the app at it via env (defaults shown):
+
+```sh
+export DB_URL=jdbc:mysql://localhost:3306/phlaude
+export DB_USERNAME=phlaude
+export DB_PASSWORD=phlaude
 mvn spring-boot:run              # starts on :8080
 # or build a jar:
 mvn package && java -jar target/phlaude-app-1.0-SNAPSHOT.jar
+```
+
+The schema (`schema.sql`) is applied on startup. Because state is in the shared
+database and not in each process, running **more than one instance** no longer
+splits the data:
+
+```sh
+docker compose up -d db
+mvn spring-boot:run &            # instance A on :8080
+SERVER_PORT=8081 mvn spring-boot:run &   # instance B on :8081
+# a create on one is visible on the other
+curl -X POST localhost:8080/customers -H 'Content-Type: application/json' \
+  -d '{"name":"Grace","email":"grace@example.com"}'
+curl localhost:8081/customers/1
 ```
 
 ```sh

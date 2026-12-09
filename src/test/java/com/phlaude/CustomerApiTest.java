@@ -1,46 +1,101 @@
 package com.phlaude;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
+/**
+ * The API against a real MySQL. @ServiceConnection points the app's datasource
+ * at the container, so this exercises the same JDBC code ECS runs.
+ */
 @SpringBootTest
 @AutoConfigureMockMvc
+@Testcontainers
 class CustomerApiTest {
+
+    @Container
+    @ServiceConnection
+    static MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.4")
+            .withDatabaseName("phlaude");
 
     @Autowired
     MockMvc mvc;
 
-    @Test
-    void createThenFetchCustomer() throws Exception {
-        mvc.perform(post("/customers")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"name\":\"Ada\",\"email\":\"ada@example.com\"}"))
-            .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.id").exists())
-            .andExpect(jsonPath("$.name").value("Ada"));
+    private long create(String name, String email) throws Exception {
+        String body = mvc.perform(post("/customers")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"" + name + "\",\"email\":\"" + email + "\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.id").exists())
+                .andReturn().getResponse().getContentAsString();
+        return ((Number) com.jayway.jsonpath.JsonPath.read(body, "$.id")).longValue();
+    }
 
+    @Test
+    void createThenFetchById() throws Exception {
+        long id = create("Ada", "ada@example.com");
+        mvc.perform(get("/customers/" + id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Ada"));
+    }
+
+    @Test
+    void listContainsCreatedCustomer() throws Exception {
+        long id = create("Grace", "grace@example.com");
         mvc.perform(get("/customers"))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$[0].name").value("Ada"));
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("\"id\":" + id)));
+    }
+
+    @Test
+    void updateCustomer() throws Exception {
+        long id = create("Alan", "alan@example.com");
+        mvc.perform(put("/customers/" + id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Alan T.\",\"email\":\"alan.t@example.com\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("Alan T."));
+        mvc.perform(get("/customers/" + id))
+                .andExpect(jsonPath("$.email").value("alan.t@example.com"));
+    }
+
+    @Test
+    void deleteCustomer() throws Exception {
+        long id = create("Edsger", "edsger@example.com");
+        mvc.perform(delete("/customers/" + id)).andExpect(status().isNoContent());
+        mvc.perform(get("/customers/" + id)).andExpect(status().isNotFound());
+        mvc.perform(delete("/customers/" + id)).andExpect(status().isNotFound());
     }
 
     @Test
     void rejectsInvalidInput() throws Exception {
         mvc.perform(post("/customers")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"name\":\"\",\"email\":\"not-an-email\"}"))
-            .andExpect(status().isBadRequest());
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"\",\"email\":\"not-an-email\"}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
     void unknownCustomerIs404() throws Exception {
-        mvc.perform(get("/customers/9999")).andExpect(status().isNotFound());
+        mvc.perform(get("/customers/99999999")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void updateUnknownIs404() throws Exception {
+        mvc.perform(put("/customers/99999999")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Nobody\",\"email\":\"nobody@example.com\"}"))
+                .andExpect(status().isNotFound());
     }
 }
