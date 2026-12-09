@@ -10,6 +10,12 @@ variable "project" {
   default     = "phlaude-app"
 }
 
+variable "domain" {
+  description = "Apex domain; the API is served from api.<domain>."
+  type        = string
+  default     = "phlaude.com"
+}
+
 variable "image_tag" {
   description = "Container image tag to deploy (set by CI to the git SHA)."
   type        = string

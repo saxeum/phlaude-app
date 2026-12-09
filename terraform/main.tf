@@ -60,6 +60,18 @@ resource "aws_subnet" "public" {
   tags = { Name = "${var.project}-public-${count.index}" }
 }
 
+# No route to the internet gateway and no route table association: these use the
+# VPC's main route table, which only has the local route. The ALB is unreachable
+# from outside the VPC, so CloudFront reaches it through a VPC origin.
+resource "aws_subnet" "private" {
+  count             = length(local.azs)
+  vpc_id            = aws_vpc.main.id
+  cidr_block        = cidrsubnet(aws_vpc.main.cidr_block, 8, count.index + 2)
+  availability_zone = local.azs[count.index]
+
+  tags = { Name = "${var.project}-private-${count.index}" }
+}
+
 resource "aws_route_table" "public" {
   vpc_id = aws_vpc.main.id
 
@@ -84,18 +96,19 @@ resource "aws_security_group" "alb" {
   vpc_id      = aws_vpc.main.id
 
   ingress {
-    description = "HTTP from anywhere"
-    from_port   = 80
-    to_port     = 80
+    description = "HTTPS from the CloudFront VPC origin"
+    from_port   = 443
+    to_port     = 443
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = [aws_vpc.main.cidr_block]
   }
 
   egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
+    description = "Requests and health checks to the tasks"
+    from_port   = var.container_port
+    to_port     = var.container_port
+    protocol    = "tcp"
+    cidr_blocks = [aws_vpc.main.cidr_block]
   }
 }
 
@@ -123,10 +136,10 @@ resource "aws_security_group" "service" {
 # ---------------------------------------------------------------- Load balancer
 resource "aws_lb" "main" {
   name               = "${var.project}-alb"
-  internal           = false
+  internal           = true
   load_balancer_type = "application"
   security_groups    = [aws_security_group.alb.id]
-  subnets            = aws_subnet.public[*].id
+  subnets            = aws_subnet.private[*].id
 }
 
 resource "aws_lb_target_group" "app" {
@@ -149,10 +162,12 @@ resource "aws_lb_target_group" "app" {
   deregistration_delay = 30
 }
 
-resource "aws_lb_listener" "http" {
+resource "aws_lb_listener" "https" {
   load_balancer_arn = aws_lb.main.arn
-  port              = 80
-  protocol          = "HTTP"
+  port              = 443
+  protocol          = "HTTPS"
+  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  certificate_arn   = aws_acm_certificate_validation.origin.certificate_arn
 
   default_action {
     type             = "forward"
@@ -266,7 +281,7 @@ resource "aws_ecs_service" "app" {
   }
 
   # let the ALB target group settle before waiting for stability
-  depends_on = [aws_lb_listener.http]
+  depends_on = [aws_lb_listener.https]
 
   lifecycle {
     ignore_changes = [task_definition] # CI updates the image/task def out-of-band
