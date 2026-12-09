@@ -1,103 +1,176 @@
 # phlaude-app
 
-A standard Java hello world application built with Maven.
+A toy Spring Boot REST API for a single **Customer** entity, generated from an
+OpenAPI spec (spec-first / API-first).
 
 - **Group / package:** `com.phlaude`
 - **Artifact:** `phlaude-app`
-- **Main class:** `com.phlaude.App`
+- **Framework:** Spring Boot 4.2.0, Java 27
+- **Spec:** `src/main/resources/openapi/customers.yaml`
 
-## Requirements
+## How it works
 
-- JDK 27 (the build targets Java 27 via `maven.compiler.release`)
-- Apache Maven 3.10+ (or use the bundled `./mvnw` wrapper — no install needed)
+The build generates Spring interfaces and DTOs from `customers.yaml` via the
+`openapi-generator-maven-plugin` (`spring` generator, `interfaceOnly=true`).
+Generated code lands in `target/generated-sources/openapi` and is **not**
+committed. You never edit it — you implement the generated `CustomersApi`
+interface:
+
+```
+customers.yaml ──(openapi-generator)──▶ CustomersApi + model DTOs
+                                              ▲ implements
+                              CustomerController ┘
+```
+
+- Routing, request/response mapping and bean validation come from the spec.
+- `CustomerController` supplies only the behaviour; `CustomerService` is an
+  in-memory store standing in for a database.
+
+## Endpoints
+
+| Method | Path             | Description        |
+| ------ | ---------------- | ------------------ |
+| GET    | `/customers`     | List customers     |
+| POST   | `/customers`     | Create a customer  |
+| GET    | `/customers/{id}`| Get one by id      |
+| PUT    | `/customers/{id}`| Update             |
+| DELETE | `/customers/{id}`| Delete             |
 
 ## Commands
 
-Every command is run from the project root.
-
 | Command | What it does |
 | --- | --- |
-| `mvn clean` | Deletes the `target/` directory. |
-| `mvn compile` | Compiles `src/main/java` to `target/classes`. |
-| `mvn test` | Compiles and runs unit tests (`surefire`). |
-| `mvn package` | Compiles, tests, and builds the jar (thin + fat jar). |
-| `mvn verify` | Runs `test` plus any package-phase checks. |
-| `mvn install` | Packages and installs the artifact into the local repo. |
-| `mvn deploy` | Publishes the artifact to a remote repository. |
-| `mvn exec:java` | Runs `com.phlaude.App` in place (exec plugin). |
+| `mvn clean` | Deletes `target/`. |
+| `mvn compile` | Generates sources and compiles (codegen runs first). |
+| `mvn test` | Runs tests via surefire. |
+| `mvn package` | Builds the executable Spring Boot jar. |
+| `mvn verify` | Full check: test + package. |
+| `mvn spring-boot:run` | Runs the app directly from the build. |
 
-### Examples
+### Run it
 
 ```sh
-# Build, test, and create the fat jar
-mvn clean package
-
-# Run the fat jar directly
-java -jar target/phlaude-app-1.0-SNAPSHOT.jar Phlaude   # -> Hello, Phlaude!
-
-# Run without packaging, passing an argument
-mvn exec:java -Dexec.args="Maven"                        # -> Hello, Maven!
+mvn spring-boot:run              # starts on :8080
+# or build a jar:
+mvn package && java -jar target/phlaude-app-1.0-SNAPSHOT.jar
 ```
 
-### Phase-to-goal mapping
-
-`mvn help:describe -Dcmd=package` shows which goals are bound to each phase:
-
+```sh
+curl localhost:8080/customers
+curl -X POST localhost:8080/customers \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Ada","email":"ada@example.com"}'
+curl localhost:8080/customers/1
+curl -X PUT localhost:8080/customers/1 \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Ada L.","email":"ada@example.com"}'
+curl -X DELETE localhost:8080/customers/1
 ```
-process-resources  -> maven-resources-plugin:resources
-compile            -> maven-compiler-plugin:compile
-test-compile       -> maven-compiler-plugin:testCompile
-test               -> maven-surefire-plugin:test
-package            -> maven-jar-plugin:jar (+ maven-shade-plugin:shade)
-install            -> maven-install-plugin:install
-deploy             -> maven-deploy-plugin:deploy
-```
-
-> Note: Maven has no `make`-style "list targets" command. Use
-> `mvn help:describe -Dcmd=<phase>` for the phases, or
-> `mvn help:describe -Dplugin=<groupId>:<artifactId>` for a plugin's goals.
 
 ## CLI
 
-`bin/phlaude` wraps the common tasks so you don't have to remember the Maven
-incantations. It cd's to the project root, so it works from anywhere.
+`bin/phlaude` wraps the common tasks. It prefers `./mvnw` and falls back to `mvn`.
 
 ```sh
-./bin/phlaude build               # mvn compile
-./bin/phlaude test                # mvn test
-./bin/phlaude package             # mvn package
-./bin/phlaude verify              # mvn verify
-./bin/phlaude clean               # mvn clean
-./bin/phlaude rebuild             # mvn clean verify
-./bin/phlaude run Phlaude         # build fat jar, then run it -> Hello, Phlaude!
-./bin/phlaude exec CLI            # run in place via exec plugin -> Hello, CLI!
-./bin/phlaude size                # show the fat jar size
-./bin/phlaude describe package    # goals bound to a phase
+./bin/phlaude build           # mvn compile (runs codegen)
+./bin/phlaude test            # mvn test
+./bin/phlaude verify          # mvn verify
+./bin/phlaude start           # build + start the server (blocks)
+./bin/phlaude clean
+./bin/phlaude rebuild         # clean verify
+./bin/phlaude describe package
 ./bin/phlaude help
 ```
 
-The CLI prefers `./mvnw` when it exists and falls back to a system `mvn`.
-Override with `MVN=...`, e.g. `MVN=mvn ./bin/phlaude test`.
+## Containers & AWS (ECS Fargate)
+
+The app is packaged as a container and deployable to AWS ECS Fargate.
+
+### Container
+
+`Dockerfile` is a multi-stage build:
+
+- **build stage**: `eclipse-temurin:27-jdk`, runs `./mvnw package`, then extracts
+  Spring Boot's **layers** (`java -Djarmode=tools ... extract --layers`).
+- **runtime stage**: `eclipse-temurin:27-jre` (no JDK), installs `curl` for the
+  health check, runs as a non-root user, and copies the layers so dependencies
+  form a cacheable image layer.
+
+```sh
+docker build -t phlaude-app:local .
+docker run -p 8080:8080 phlaude-app:local
+curl localhost:8080/actuator/health
+```
+
+JVM sizing in the image uses `-XX:MaxRAMPercentage=75.0` (heap tracks the
+container limit) and `-XX:+ExitOnOutOfMemoryError` (fail fast so ECS restarts).
+
+### Health probes
+
+Actuator is enabled for ECS and ALB:
+
+| Path | Purpose |
+| --- | --- |
+| `/actuator/health/liveness`  | restart the task if stuck |
+| `/actuator/health/readiness` | take out of rotation until ready |
+
+The ALB target group health-checks **readiness**; the ECS task definition
+health-checks **liveness**.
+
+### Infrastructure
+
+`terraform/` provisions ECR, VPC, ALB, ECS cluster + Fargate service. See
+`terraform/README.md`. Quick version:
+
+```sh
+cd terraform
+terraform init && terraform apply
+./deploy.sh latest        # build, push to ECR, roll the service
+```
+
+## Editor / IDE setup (Zed, VS Code, Eclipse)
+
+The generated sources live under `target/`, which editors do **not** treat as a
+source root by default. Two things make LSP/editor resolution work:
+
+1. `build-helper-maven-plugin:add-source` registers
+   `target/generated-sources/openapi/src/main/java` as a source root. m2e (used
+   by jdtls / Zed's Java extension) ships lifecycle metadata for this goal, so
+   after a Maven re-import the generated code resolves.
+2. The generated files must exist on disk. Editors index what's there; they do
+   not run generators. Run a build once: `mvn generate-sources`.
+
+**After changing the POM or cloning**, force a re-import so the editor picks up
+the source root:
+
+- Zed: command palette → `zed: reload window` (or restart the Java language server).
+- If stale errors persist, the jdtls workspace cache is out of date. Its
+  location is printed in `~/.local/share/zed/logs/Zed.log` (a `jdtls-<hash>`
+  dir under `~/.cache`). Close Zed, move that dir aside, reopen the project.
+
+Symptom of a stale cache: errors like `CustomersApi cannot be resolved to a
+type` and an m2e marker *"Project configuration is not up-to-date with
+pom.xml"*.
 
 ## Maven wrapper
 
 The repo ships a Maven wrapper, so it builds with a pinned Maven version
-**without a system Maven install** — useful on a fresh machine or in CI.
+without a system install:
 
 ```sh
-./mvnw -v              # shows the pinned Maven 3.10.0 (downloaded on first use)
-./mvnw clean verify    # identical to `mvn clean verify`
+./mvnw -v
+./mvnw clean verify
 ```
 
-The pinned version and distribution URL live in
-`.mvn/wrapper/maven-wrapper.properties`. `mvnw` is the Unix script and
-`mvnw.cmd` the Windows one.
+Config: `.mvn/wrapper/maven-wrapper.properties`.
 
+## Notes on the generated contract
 
-## Plugins
-
-| Plugin | Purpose |
-| --- | --- |
-| `maven-surefire-plugin` | Runs unit tests during the `test` phase. |
-| `maven-shade-plugin` | Builds a self-contained executable fat jar with `Main-Class` set. |
-| `exec-maven-plugin` | `mvn exec:java` runs the app without packaging. |
+- `useSpringBoot4` + `useJackson3` target the Spring Boot 4 / Jackson 3 stack.
+- `interfaceOnly=true` generates interfaces only — no `@RestController`, no
+  routing scaffolding to delete.
+- `useBeanValidation=true` turns spec constraints (`required`, `minLength`,
+  `format: email`) into Jakarta Validation annotations, which is why an invalid
+  POST returns `400` with no hand-written validation code.
+- Test support is modular in Spring Boot 4: `@AutoConfigureMockMvc` now lives in
+  `spring-boot-starter-webmvc-test`, not `spring-boot-starter-test`.

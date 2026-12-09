@@ -9,7 +9,6 @@ if [ -z "${MVN:-}" ]; then
   if [ -x ./mvnw ]; then MVN=./mvnw; else MVN=mvn; fi
 fi
 JAR="target/phlaude-app-1.0-SNAPSHOT.jar"
-MAIN="com.phlaude.App"
 
 usage() {
   cat <<'USAGE'
@@ -23,9 +22,11 @@ Commands:
   package            Build jars (mvn package)
   verify             Full check: test + package (mvn verify)
   clean              Remove target/ (mvn clean)
-  run [args...]      Build the fat jar and run it
-  exec [args...]     Run the app in place via exec plugin (no jar)
+  run [args...]      Build the fat jar and run it (foreground server: use start)
+  start [args...]    Build and start the Spring Boot server (blocks)
   size               Show fat jar size
+  docker             Build the container image
+  docker-run [args]  Run the container on :8080
   rebuild            clean + verify
   describe [phase]   Show goals bound to a phase (default: package)
   help               Show this help
@@ -50,11 +51,13 @@ case "$cmd" in
   clean)     $MVN -B clean ;;
   rebuild)   $MVN -B clean verify ;;
   run)       run_jar "$@" ;;
-  exec)      $MVN -q -B exec:java -Dexec.args="$*" ;;
+  start)     $MVN -q -B package -DskipTests; exec java -jar "$JAR" "$@";;
   size)
     [ -f "$JAR" ] || $MVN -q -B package
     ls -lh "$JAR"
     ;;
+  docker)    docker build -t phlaude-app:local . ;;
+  docker-run) docker run --rm -p 8080:8080 phlaude-app:local "$@" ;;
   describe)  $MVN -B help:describe -Dcmd="${1:-package}" ;;
   help|-h|--help) usage ;;
   *) echo "phlaude: unknown command '$cmd'" >&2; echo >&2; usage >&2; exit 2 ;;

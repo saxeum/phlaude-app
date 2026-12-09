@@ -1,0 +1,13 @@
+target/
+.git/
+.gitignore
+.idea/
+*.iml
+.vscode/
+*.md
+!.README.md
+Dockerfile
+.dockerignore
+terraform/
+*.tfstate
+*.tfstate.*

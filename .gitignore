@@ -45,3 +45,12 @@ buildNumber.properties
 .classpath
 .settings/
 .vscode/
+
+# Terraform
+terraform/.terraform/
+# NOTE: commit .terraform.lock.hcl (provider version pinning)
+*.tfstate
+*.tfstate.*
+*.tfvars
+crash.log
+.terraformrc
