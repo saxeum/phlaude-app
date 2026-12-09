@@ -55,48 +55,6 @@ hit one task and a following GET another — data will look inconsistent.
 This is fine for a deployment smoke test with `desired_count = 1`. Before using
 more than one task, move state to **RDS** (or DynamoDB).
 
-## API Gateway edge
-
-An API Gateway (REST, `HTTP_PROXY`) sits in front of the ALB, mirroring the
-cfml/op-platform "connect" API:
-
-- **Dual-token gate** — `apitoken` + `wstoken` request headers are required at the
-  edge (toggle with `require_api_tokens`). Missing headers return a JSON envelope
-  `{"message": "Missing required request parameters: [...]"}` (400).
-- **One method per verb** (`api_methods`, default GET/POST/PUT/DELETE) — with
-  `HTTP_PROXY` the integration verb is what is *sent upstream*, so an `ANY`
-  method cannot preserve the client's verb.
-- The greedy `{proxy+}` resource forwards every path to the ALB.
-
-Query the invoke URL with:
-
-```sh
-URL=$(terraform output -raw api_invoke_url)
-curl -H 'apitoken: T' -H 'wstoken: W' "$URL/customers"
-```
-
-Note: the ALB is still internet-facing, so the API Gateway guards only the *edge*
-path — lock the ALB down (private subnets + VPC Link) if the edge must be the
-only way in.
-
-### Testing the edge
-
-`./test-api-gateway.sh` smoke-tests the deployed edge (gate, verb pass-through,
-envelope, health). It reads `terraform output -raw api_invoke_url` unless
-`API_URL` is set; override the tokens with `APITOKEN`/`WSTOKEN`.
-
-```sh
-./test-api-gateway.sh
-```
-
-It asserts 4xx on missing tokens, 200 on authenticated GET/health, and 201 on
-POST. It deliberately does **not** assert CRUD round-trips, which are flaky
-while `desired_count = 2` and the store is in-memory.
-
-After changing the API Gateway config, the stage must point at a fresh
-deployment; the `triggers` on `aws_api_gateway_deployment.app` handle this. If a
-change seems not to take effect on the live stage, re-run `terraform apply`.
-
 ## Teardown
 
 ```sh
