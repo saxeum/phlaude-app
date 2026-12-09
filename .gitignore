@@ -54,3 +54,10 @@ terraform/.terraform/
 *.tfvars
 crash.log
 .terraformrc
+
+# Generated session/document artifacts (rendered conversations, not source)
+*.pdf
+
+# Local environment files (may hold credentials)
+.env
+.env.*

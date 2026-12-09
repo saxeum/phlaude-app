@@ -119,8 +119,9 @@ health-checks **liveness**.
 
 ### Infrastructure
 
-`terraform/` provisions ECR, VPC, ALB, ECS cluster + Fargate service. See
-`terraform/README.md`. Quick version:
+`terraform/` provisions ECR, VPC, ALB (internal), ECS cluster + Fargate service,
+a Route 53 zone, and a CloudFront distribution that terminates TLS for the API
+at `https://api.phlaude.com`. See `terraform/README.md`. Quick version:
 
 ```sh
 cd terraform

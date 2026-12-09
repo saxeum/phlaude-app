@@ -11,8 +11,18 @@ output "ecs_service_name" {
   value = aws_ecs_service.app.name
 }
 
+output "api_url" {
+  description = "Public API endpoint, TLS-terminated at CloudFront."
+  value       = "https://${local.api_fqdn}"
+}
+
+output "cloudfront_domain_name" {
+  description = "Distribution target; api_url is the alias for it."
+  value       = aws_cloudfront_distribution.main.domain_name
+}
+
 output "alb_dns_name" {
-  description = "Public URL of the API."
+  description = "Private DNS name of the ALB. Resolves inside the VPC only."
   value       = aws_lb.main.dns_name
 }
 
