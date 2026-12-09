@@ -94,8 +94,9 @@ whatever else Cloudflare holds — this stack adds only those two records.
   TLS terminator, nothing more: caching is disabled (`Managed-CachingDisabled`)
   and the whole request goes to the origin (`Managed-AllViewer`), so the API
   behaves exactly as it does behind the ALB alone.
-- **The VPC origin's security groups are not set from Terraform** — provider
-  6.75 has no such argument. The ALB admits `10.0.0.0/16` on 443 instead.
+- **The VPC origin's security groups are not settable from Terraform** —
+  provider 6.75 has no such argument. The ALB instead admits CloudFront's
+  origin-facing managed prefix list on 443 (see `main.tf`).
 
 ## First apply: what to watch
 
