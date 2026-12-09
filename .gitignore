@@ -48,6 +48,8 @@ buildNumber.properties
 
 # Terraform
 terraform/.terraform/
+# same for nested modules (e.g. terraform/bootstrap/.terraform/)
+**/.terraform/
 # NOTE: commit .terraform.lock.hcl (provider version pinning)
 *.tfstate
 *.tfstate.*
