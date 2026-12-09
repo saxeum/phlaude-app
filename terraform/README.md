@@ -79,6 +79,20 @@ Note: the ALB is still internet-facing, so the API Gateway guards only the *edge
 path — lock the ALB down (private subnets + VPC Link) if the edge must be the
 only way in.
 
+### Testing the edge
+
+`./test-api-gateway.sh` smoke-tests the deployed edge (gate, verb pass-through,
+envelope, health). It reads `terraform output -raw api_invoke_url` unless
+`API_URL` is set; override the tokens with `APITOKEN`/`WSTOKEN`.
+
+```sh
+./test-api-gateway.sh
+```
+
+It asserts 4xx on missing tokens, 200 on authenticated GET/health, and 201 on
+POST. It deliberately does **not** assert CRUD round-trips, which are flaky
+while `desired_count = 2` and the store is in-memory.
+
 After changing the API Gateway config, the stage must point at a fresh
 deployment; the `triggers` on `aws_api_gateway_deployment.app` handle this. If a
 change seems not to take effect on the live stage, re-run `terraform apply`.
