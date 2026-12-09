@@ -1,0 +1,40 @@
+# Local development stack: the app plus a MySQL it can actually share.
+#
+#   docker compose up --build      # db + app on http://localhost:8080
+#   docker compose up -d db        # just the database (run the app via ./mvnw)
+#
+# The db is the same shape as the RDS/Aurora MySQL instance the ECS tasks will
+# point at, so the local split-brain problem disappears here too: run two app
+# instances against this one database and they agree.
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: phlaude
+      MYSQL_USER: phlaude
+      MYSQL_PASSWORD: phlaude
+      MYSQL_ROOT_PASSWORD: rootpw
+    ports:
+      - "3306:3306"
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-u", "root", "-prootpw"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    environment:
+      DB_URL: jdbc:mysql://db:3306/phlaude
+      DB_USERNAME: phlaude
+      DB_PASSWORD: phlaude
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:
