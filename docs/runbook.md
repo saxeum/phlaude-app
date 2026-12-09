@@ -7,10 +7,9 @@ CloudFront and reaching an internal ALB through a CloudFront VPC origin.
 
 ## Status
 
-**The public endpoint is not serving.** As of the last apply it returns `504`
-(CloudFront could not get a response from the origin); the ALB records no
-requests. See *Known issue* at the end. Everything below describes the intended
-test flow and how to confirm where it breaks.
+**Working.** `GET https://api.phlaude.com/customers` returns `200`. The edge,
+the VPC origin, the ALB and the tasks are all in place; see *What was wrong* for
+the fix that got it there.
 
 ## 1. Confirm the edge is up
 
@@ -100,24 +99,24 @@ Work down the path:
 `RequestCount = 0` while the edge returns 504 pins the fault to the
 CloudFront -> ALB hop, not the app and not the ALB's routing.
 
-## Known issue: origin hop returns 504
+## What was wrong (fixed)
 
-- VPC origin `Deployed`; ALB `active`, internal; 2/2 targets healthy.
-- ALB SG admits 443 from `10.0.0.0/16`; the CloudFront origin ENIs are in that
-  range and in the same private subnets. NACLs are the default (allow all).
-- EC2 Reachability Analyzer (CloudFront ENI -> ALB ENI, TCP 443) reports
-  **reachable**.
-- Yet CloudFront returns 504 and the ALB registers `RequestCount = 0`.
+The edge deployed, but every viewer request returned `504` and the ALB recorded
+no requests. Two things were wrong:
 
-Candidate causes to check, in order:
+1. **ALB security group.** It admitted only the VPC CIDR (`10.0.0.0/16`). But
+   CloudFront VPC-origin traffic does **not** source from the VPC CIDR, so the
+   connection was silently dropped before the ALB ever saw it (connect, then no
+   HTTP request — hence a 504 with `RequestCount = 0`). The ALB must admit
+   AWS's origin-facing managed prefix list
+   (`com.amazonaws.global.cloudfront.origin-facing`). This is the documented
+   way to allow a VPC origin.
 
-1. **Origin domain is the distribution's own alias.** The origin `domain_name`
-   is `api.phlaude.com`, which CNAMEs to this same distribution. Even with a VPC
-   origin, that self-reference is worth removing: set the origin domain to the
-   ALB's DNS name (`<alb>.ap-southeast-2.elb.amazonaws.com`) and put the SNI
-   name the ALB expects in a custom header / host if needed.
-2. **Propagation.** VPC-origin data-plane changes can lag the control-plane
-   `Deployed` status; retry after ~15 minutes.
-3. **TLS policy.** ALB requires TLS1.2+; the VPC origin is set to `TLSv1.2`.
-   Confirm the ALB listener's `ELBSecurityPolicy` and the origin's
-   `origin_ssl_protocols` agree (they do in the current config).
+2. **Origin domain.** It was the public alias `api.phlaude.com`, which CNAMEs
+   back to this same distribution and does not resolve to the ALB inside the
+   VPC. Set the origin domain to the VPC origin resource's own DNS name — the
+   ALB (`aws_lb.main.dns_name`). CloudFront over HTTPS then needs a certificate
+   name that matches that domain.
+
+Both are now in `terraform/main.tf` (the prefix-list data source + ALB SG) and
+`terraform/edge.tf` (the origin domain).
