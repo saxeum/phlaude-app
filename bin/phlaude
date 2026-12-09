@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# phlaude - task runner for the phlaude-app Maven project.
+set -euo pipefail
+
+cd "$(dirname "$(readlink -f "$0")")/.."
+
+# Prefer the Maven wrapper when present; fall back to system mvn.
+if [ -z "${MVN:-}" ]; then
+  if [ -x ./mvnw ]; then MVN=./mvnw; else MVN=mvn; fi
+fi
+JAR="target/phlaude-app-1.0-SNAPSHOT.jar"
+MAIN="com.phlaude.App"
+
+usage() {
+  cat <<'USAGE'
+phlaude - common project tasks
+
+Usage: phlaude <command> [args]
+
+Commands:
+  build              Compile sources (mvn compile)
+  test               Run unit tests (mvn test)
+  package            Build jars (mvn package)
+  verify             Full check: test + package (mvn verify)
+  clean              Remove target/ (mvn clean)
+  run [args...]      Build the fat jar and run it
+  exec [args...]     Run the app in place via exec plugin (no jar)
+  size               Show fat jar size
+  rebuild            clean + verify
+  describe [phase]   Show goals bound to a phase (default: package)
+  help               Show this help
+
+Environment:
+  MVN                Maven executable to use (default: mvn)
+USAGE
+}
+
+run_jar() {
+  $MVN -q -B package
+  java -jar "$JAR" "$@"
+}
+
+cmd="${1:-help}"; shift || true
+
+case "$cmd" in
+  build)     $MVN -B compile ;;
+  test)      $MVN -B test ;;
+  package)   $MVN -B package ;;
+  verify)    $MVN -B verify ;;
+  clean)     $MVN -B clean ;;
+  rebuild)   $MVN -B clean verify ;;
+  run)       run_jar "$@" ;;
+  exec)      $MVN -q -B exec:java -Dexec.args="$*" ;;
+  size)
+    [ -f "$JAR" ] || $MVN -q -B package
+    ls -lh "$JAR"
+    ;;
+  describe)  $MVN -B help:describe -Dcmd="${1:-package}" ;;
+  help|-h|--help) usage ;;
+  *) echo "phlaude: unknown command '$cmd'" >&2; echo >&2; usage >&2; exit 2 ;;
+esac
