@@ -45,3 +45,21 @@ variable "log_retention_days" {
   type        = number
   default     = 14
 }
+
+variable "api_stage_name" {
+  description = "API Gateway stage name (part of the invoke URL)."
+  type        = string
+  default     = "v1"
+}
+
+variable "require_api_tokens" {
+  description = "Require apitoken + wstoken headers at the API Gateway edge."
+  type        = bool
+  default     = true
+}
+
+variable "api_methods" {
+  description = "HTTP verbs exposed through the API Gateway edge."
+  type        = list(string)
+  default     = ["GET", "POST", "PUT", "DELETE"]
+}

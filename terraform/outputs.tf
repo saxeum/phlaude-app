@@ -19,3 +19,8 @@ output "alb_dns_name" {
 output "region" {
   value = var.region
 }
+
+output "api_invoke_url" {
+  description = "Public API Gateway invoke URL (preferred entrypoint)."
+  value       = aws_api_gateway_stage.app.invoke_url
+}
