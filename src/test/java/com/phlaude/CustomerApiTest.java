@@ -109,4 +109,17 @@ class CustomerApiTest {
                         .content("{\"name\":\"Nobody\",\"email\":\"nobody@example.com\"}"))
                 .andExpect(status().isNotFound());
     }
+
+    @Test
+    void responseCarriesACorrelationIdAndEchoesAnInboundOne() throws Exception {
+        // Issue #26: a generated id when the client sends none...
+        mvc.perform(get("/customers"))
+                .andExpect(status().isOk())
+                .andExpect(header().exists("X-Request-Id"));
+
+        // ...and the client's id when it does, so a caller can quote one id.
+        mvc.perform(get("/customers").header("X-Request-Id", "abc-123"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Request-Id", "abc-123"));
+    }
 }

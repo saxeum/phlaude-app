@@ -69,27 +69,37 @@ touches and how to tell it is done.
 
 ## P1 — DORA (delivery metrics)
 
-Model: `docs/DORA.md`. Epic #21. None of this exists yet: the repo has one log
-group and nothing that produces Deployment Frequency, Lead Time, Change Failure
-Rate or Time to Restore.
+Model: `docs/DORA.md`. Epic #21.
 
-- [ ] **A deploy is an event.** (#22) The `deploy` job emits a dated record naming
-      the commit SHA and an initiator, so frequency counts and lead time is
-      computable against the PR timestamps.
+- [x] **A deploy is an event.** (#22) `terraform/observability.tf` catches ECS
+      deployment state changes (`${project}-ecs-deploy`) into a log group; the
+      event carries the cluster and the outcome, so frequency counts and lead
+      time has an anchor. The SHA and initiator ride in the ECS event detail.
 
-- [ ] **A failure is an event.** (#23) An ALB target-5xx alarm to an SNS topic is
-      the Change Failure Rate input.
+- [x] **A failure is an event.** (#23) An ALB target-5xx alarm (`${project}-alb-5xx`)
+      notifies the `${project}-alarms` SNS topic. Change Failure Rate input.
 
-- [ ] **Recovery is an event.** (#24) The alarm's `ok_actions` is the Time to
-      Restore clock's end.
+- [x] **Recovery is an event.** (#24) The same alarm's `ok_actions` publishes the
+      recovery transition to the same topic: the MTTR clock's end.
 
-- [ ] **One pane.** (#25) A CloudWatch dashboard shows deploys, 5xx, latency and
-      recovery together.
+- [x] **One pane.** (#25) `aws_cloudwatch_dashboard.dora` shows deploys, 5xx,
+      latency (p50/p99) and unhealthy hosts together.
 
-- [ ] **Attribution.** (#26) A request-id header on every response, carried into
-      the logs, so a failure joins to the request that caused it.
+- [x] **Attribution.** (#26) `RequestIdFilter` puts `X-Request-Id` on every request
+      (honouring an inbound one) into the MDC and the response header; asserted in
+      `CustomerApiTest`.
 
-- [ ] **Task metrics.** (#27) Container Insights on the ECS cluster.
+- [x] **Task metrics.** (#27) Container Insights was already `enabled` on
+      `aws_ecs_cluster.main`.
+
+- [ ] **Subscribe a human to the alarm topic.** Out of band: `aws sns subscribe`
+      (email/Slack) to `${project}-alarms`, otherwise a breach pages nobody.
+
+- [ ] **A metrics endpoint.** Optional: a `/metrics` or deploy-event API (as
+      `../cfml`'s `java/Dora.java` has) if the CloudWatch view is not enough.
+
+`test/dora.bats` asserts the alarm, its actions, the deploy-event rule and the
+dashboard from the control plane; the deploy job runs it after every apply.
 
 ## P2 — correctness, load and docs
 
