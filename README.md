@@ -231,3 +231,4 @@ Config: `.mvn/wrapper/maven-wrapper.properties`.
 | `docs/todo.md` | The live backlog, by priority. |
 | `docs/DORA.md` | The four delivery metrics and how this stack would produce them (epic #21). |
 | `docs/web-frontend-plan.md` | How the React app is hosted on the existing edge. |
+| `docs/bff-google-auth.md` | Google sign-in for the UI as a backend-for-frontend, and why not in the browser (`docs/bff-flow.svg`). |
