@@ -10,6 +10,18 @@
 
 locals {
   api_fqdn = "api.${var.domain}"
+
+  # CloudFront sends these to the ALB; everything else is the SPA in S3.
+  # /login (no slash) stays with the SPA: the OAuth callback lives under
+  # /login/oauth2/, and an allowlist rejection redirects to /login?error.
+  alb_paths = [
+    "/customers",
+    "/customers/*",
+    "/oauth2/*",
+    "/login/*",
+    "/logout",
+    "/me",
+  ]
 }
 
 data "cloudflare_zone" "main" {
@@ -393,29 +405,22 @@ resource "aws_cloudfront_distribution" "main" {
     origin_access_control_id = aws_cloudfront_origin_access_control.web.id
   }
 
-  # The API owns /customers and nothing else. Everything else is the app.
-  ordered_cache_behavior {
-    path_pattern           = "/customers"
-    target_origin_id       = "alb"
-    viewer_protocol_policy = "https-only"
-    allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
-    cached_methods         = ["GET", "HEAD"]
+  # The ALB owns the customer API and the sign-in/session endpoints.
+  # Everything else is the app.
+  dynamic "ordered_cache_behavior" {
+    for_each = local.alb_paths
 
-    cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer.id
-    response_headers_policy_id = aws_cloudfront_response_headers_policy.hsts.id
-  }
+    content {
+      path_pattern           = ordered_cache_behavior.value
+      target_origin_id       = "alb"
+      viewer_protocol_policy = "https-only"
+      allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+      cached_methods         = ["GET", "HEAD"]
 
-  ordered_cache_behavior {
-    path_pattern           = "/customers/*"
-    target_origin_id       = "alb"
-    viewer_protocol_policy = "https-only"
-    allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
-    cached_methods         = ["GET", "HEAD"]
-
-    cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer.id
-    response_headers_policy_id = aws_cloudfront_response_headers_policy.hsts.id
+      cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
+      origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer.id
+      response_headers_policy_id = aws_cloudfront_response_headers_policy.hsts.id
+    }
   }
 
   ordered_cache_behavior {
