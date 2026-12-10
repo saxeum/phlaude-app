@@ -144,6 +144,12 @@ data "aws_cloudfront_cache_policy" "disabled" {
   name = "Managed-CachingDisabled"
 }
 
+# Vite hashes the names of everything under assets/, so those files never change
+# under a given name and can be cached for as long as the edge allows.
+data "aws_cloudfront_cache_policy" "optimized" {
+  name = "Managed-CachingOptimized"
+}
+
 data "aws_cloudfront_origin_request_policy" "all_viewer" {
   name = "Managed-AllViewer"
 }
@@ -294,19 +300,25 @@ resource "aws_s3_bucket_lifecycle_configuration" "logs" {
   }
 }
 
-# The probes under /actuator are for ECS and the ALB, which call the task from
-# inside the VPC; the edge is the only path from the internet, so the block
-# belongs here. Blocking at the app instead would break both health checks.
+# One function for the default behaviour: the probes stay private, and anything
+# without a file extension is a page the app owns. /assets/* and /customers*
+# have behaviours of their own, so a missing asset never reaches this and stays
+# a 404 instead of becoming index.html that the browser then parses as script.
 resource "aws_cloudfront_function" "hide_actuator" {
+  # The name is historical: this started as the actuator block. It stays
+  # because renaming replaces the function, and CloudFront will not delete a
+  # function a distribution still points at — the same in-use failure as the
+  # response-headers policy. The code is updated in place instead.
   name    = "${var.project}-hide-actuator"
   runtime = "cloudfront-js-2.0"
-  comment = "404 /actuator* at the edge"
+  comment = "404 /actuator*, rewrite pages to /index.html"
   publish = true
 
   code = <<-EOT
     function handler(event) {
       // collapse // and /./ so the prefix check cannot be stepped around
       var uri = event.request.uri.toLowerCase().replace(/\/{2,}/g, '/').replace(/\/+\.(?=\/|$)/g, '');
+
       if (uri === '/actuator' || uri.indexOf('/actuator/') === 0) {
         return {
           statusCode: 404,
@@ -314,6 +326,11 @@ resource "aws_cloudfront_function" "hide_actuator" {
           headers: { 'content-type': { value: 'application/json' } },
           body: '{"status":404,"error":"Not Found"}'
         };
+      }
+
+      var last = uri.split('/').pop();
+      if (uri === '/' || last.indexOf('.') === -1) {
+        event.request.uri = '/index.html';
       }
       return event.request;
     }
@@ -324,8 +341,8 @@ resource "aws_cloudfront_distribution" "main" {
   enabled         = true
   is_ipv6_enabled = true
   http_version    = "http2and3"
-  aliases         = [local.api_fqdn]
-  comment         = "${var.project} API"
+  aliases         = [var.domain, local.api_fqdn]
+  comment         = "${var.domain}: the app (S3) and the API (VPC origin)"
   web_acl_id      = aws_wafv2_web_acl.edge.arn
 
   # One object per request, path and status; enough to answer "which request
@@ -347,7 +364,15 @@ resource "aws_cloudfront_distribution" "main" {
     }
   }
 
-  default_cache_behavior {
+  origin {
+    domain_name              = aws_s3_bucket.web.bucket_regional_domain_name
+    origin_id                = "web"
+    origin_access_control_id = aws_cloudfront_origin_access_control.web.id
+  }
+
+  # The API owns /customers and nothing else. Everything else is the app.
+  ordered_cache_behavior {
+    path_pattern           = "/customers"
     target_origin_id       = "alb"
     viewer_protocol_policy = "https-only"
     allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
@@ -355,6 +380,41 @@ resource "aws_cloudfront_distribution" "main" {
 
     cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
     origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.hsts.id
+  }
+
+  ordered_cache_behavior {
+    path_pattern           = "/customers/*"
+    target_origin_id       = "alb"
+    viewer_protocol_policy = "https-only"
+    allowed_methods        = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
+    cached_methods         = ["GET", "HEAD"]
+
+    cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
+    origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.hsts.id
+  }
+
+  ordered_cache_behavior {
+    path_pattern           = "/assets/*"
+    target_origin_id       = "web"
+    viewer_protocol_policy = "redirect-to-https"
+    allowed_methods        = ["GET", "HEAD"]
+    cached_methods         = ["GET", "HEAD"]
+
+    cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.hsts.id
+  }
+
+  default_cache_behavior {
+    target_origin_id       = "web"
+    viewer_protocol_policy = "redirect-to-https"
+    allowed_methods        = ["GET", "HEAD"]
+    cached_methods         = ["GET", "HEAD"]
+
+    # Uncached: index.html is the one object whose name never changes, so the
+    # publish step invalidates it instead of waiting for a TTL.
+    cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.hsts.id
 
     function_association {
@@ -390,4 +450,17 @@ resource "cloudflare_dns_record" "api" {
   proxied = false
   ttl     = 1
   comment = "CloudFront distribution for the API"
+}
+
+# The app, on the apex. Cloudflare flattens a CNAME at the zone apex, so this is
+# the same record shape as api; proxied false for the same reason (Cloudflare
+# would terminate TLS in front of CloudFront).
+resource "cloudflare_dns_record" "apex" {
+  zone_id = data.cloudflare_zone.main.zone_id
+  name    = var.domain
+  type    = "CNAME"
+  content = aws_cloudfront_distribution.main.domain_name
+  proxied = false
+  ttl     = 1
+  comment = "CloudFront distribution for the app"
 }

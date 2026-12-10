@@ -44,3 +44,13 @@ output "deploy_role_arn" {
   description = "Role GitHub Actions assumes to deploy; set as the workflow's role-to-assume."
   value       = aws_iam_role.deploy.arn
 }
+
+output "web_bucket" {
+  description = "Bucket the publish step writes the built app to."
+  value       = aws_s3_bucket.web.bucket
+}
+
+output "cloudfront_distribution_id" {
+  description = "Distribution to invalidate after publishing the app."
+  value       = aws_cloudfront_distribution.main.id
+}
