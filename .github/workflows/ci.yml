@@ -36,3 +36,38 @@ jobs:
       # Formatting only — no credentials, no plan (state lives in the real account).
       - name: Format
         run: terraform fmt -check -recursive
+
+  # Deploy only what master built: a merge rolls the service, a PR stops after
+  # the checks above. Credentials come from OIDC (no stored keys), and the role
+  # is scoped to this repository, this branch, this service and this ECR repo —
+  # see terraform/ci.tf.
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [test, terraform]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-master
+      cancel-in-progress: false
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: arn:aws:iam::619071335809:role/phlaude-app-deploy
+          aws-region: ap-southeast-2
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: "1.17.1"
+
+      # deploy.sh reads the repo, cluster, service and region from stack
+      # outputs, so initialise the backend (read-only) before running it.
+      - name: Read stack outputs
+        run: terraform -chdir=terraform init -input=false -no-color
+
+      # Builds the image from this commit, pushes it to ECR, rolls the service.
+      - name: Build, push and roll
+        run: ./terraform/deploy.sh
