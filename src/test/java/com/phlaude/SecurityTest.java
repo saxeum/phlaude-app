@@ -2,12 +2,13 @@ package com.phlaude;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -34,6 +35,17 @@ class SecurityTest {
 
     @Autowired
     MockMvc mvc;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    private static final String SUBJECT = "security-subject";
+    private static final String EMAIL = "security@example.com";
+
+    @BeforeEach
+    void seedTenant() {
+        Tenants.seed(jdbc, SUBJECT, EMAIL, "SecurityTest tenant");
+    }
 
     @Test
     void anonymousApiReadIsUnauthorized() throws Exception {
@@ -84,7 +96,7 @@ class SecurityTest {
     @Test
     void authenticatedWriteWithCsrfTokenIsAccepted() throws Exception {
         mvc.perform(post("/customers")
-                        .with(user("datafabricz@gmail.com"))
+                        .with(Tenants.oidc(SUBJECT, EMAIL))
                         .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"WithToken\",\"email\":\"w@example.com\"}"))
@@ -93,20 +105,17 @@ class SecurityTest {
 
     // The SPA probes /me on load; anonymous must be a 401 (read as "signed out"),
     // not a redirect into the Google handshake.
-    @SuppressWarnings("unused")
-    private static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.OidcLoginRequestPostProcessor oidcUser(String email) {
-        return oidcLogin().idToken(t -> t.claim("email", email).claim("email_verified", true));
-    }
-
     @Test
     void anonymousMeIsUnauthorized() throws Exception {
         mvc.perform(get("/me")).andExpect(status().isUnauthorized());
     }
 
     @Test
-    void meReportsTheSignedInUser() throws Exception {
-        mvc.perform(get("/me").with(oidcUser("datafabricz@gmail.com")))
+    void meReportsTheSignedInUserAndTheirTenants() throws Exception {
+        mvc.perform(get("/me").with(Tenants.oidc(SUBJECT, EMAIL)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.email").value("datafabricz@gmail.com"));
+                .andExpect(jsonPath("$.email").value(EMAIL))
+                .andExpect(jsonPath("$.activeTenant.role").value("owner"))
+                .andExpect(jsonPath("$.tenants[0].name").value("SecurityTest tenant"));
     }
 }

@@ -2,12 +2,13 @@ package com.phlaude;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -36,10 +37,22 @@ class CustomerApiTest {
     @Autowired
     MockMvc mvc;
 
-    // The API now requires a session. These tests are about the API logic, so ride
-    // as an authenticated caller; anonymous access is asserted in SecurityTest.
+    @Autowired
+    JdbcTemplate jdbc;
+
+    // The API requires a session and a tenant. These tests are about the API
+    // logic, so ride as an authenticated member of a seeded tenant; anonymous
+    // access is asserted in SecurityTest.
+    private static final String SUBJECT = "cust-api-subject";
+    private static final String EMAIL = "cust-api@example.com";
+
+    @BeforeEach
+    void seedTenant() {
+        Tenants.seed(jdbc, SUBJECT, EMAIL, "CustomerApiTest tenant");
+    }
+
     private ResultActions perform(MockHttpServletRequestBuilder request) throws Exception {
-        return mvc.perform(request.with(user("datafabricz@gmail.com")).with(csrf()));
+        return mvc.perform(request.with(Tenants.oidc(SUBJECT, EMAIL)).with(csrf()));
     }
 
     private long create(String name, String email) throws Exception {

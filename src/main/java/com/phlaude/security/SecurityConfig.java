@@ -1,5 +1,7 @@
 package com.phlaude.security;
 
+import com.phlaude.tenancy.TenancyProperties;
+import com.phlaude.tenancy.TenantSuccessHandler;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -28,15 +30,16 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
  * fetch can react, while a browser navigation falls through to the OAuth2 entry
  * point, which 302s into the Google handshake.
  *
- * <p>The allowlist (#51) admits only configured addresses, and CSRF (#53) protects
- * the state-changing calls: together they make the cookie safe to rely on.
+ * <p>Admission is now the tenant gate (#72): the OIDC service verifies the
+ * identity, and {@link TenantSuccessHandler} provisions it and refuses an identity
+ * with no tenant to belong to. CSRF (#53) still protects the state-changing calls.
  */
 @Configuration
-@EnableConfigurationProperties(AllowlistProperties.class)
+@EnableConfigurationProperties({AllowlistProperties.class, TenancyProperties.class})
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http, AllowlistProperties allowlist)
+    SecurityFilterChain securityFilterChain(HttpSecurity http, TenantSuccessHandler successHandler)
             throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
@@ -49,11 +52,14 @@ public class SecurityConfig {
                         // Everything else — the customer API included — authenticated.
                         .anyRequest().authenticated())
                 .oauth2Login(oauth2 -> oauth2
-                        .defaultSuccessUrl("/", true)
-                        // After Google verifies the id_token, admit only the
-                        // configured addresses (#51). A rejected user is sent to
-                        // /login?error, which the SPA can turn into a message.
-                        .userInfoEndpoint(ui -> ui.oidcUserService(allowlistUserService(allowlist))))
+                        // Provision and pick the active tenant on success; a
+                        // verified identity with no tenant to belong to is sent to
+                        // the sign-in error path instead of into the app (#72).
+                        .successHandler(successHandler)
+                        // After Google verifies the id_token, the OIDC service
+                        // refuses an unverified address; the tenant gate runs in
+                        // the success handler.
+                        .userInfoEndpoint(ui -> ui.oidcUserService(oidcUserService())))
                 .exceptionHandling(ex -> ex
                         // /customers and /me are called by fetch(), so answer
                         // anonymous with a status the client can branch on rather
@@ -63,7 +69,13 @@ public class SecurityConfig {
                                 PathPatternRequestMatcher.pathPattern("/customers/**"))
                         .defaultAuthenticationEntryPointFor(
                                 new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
-                                PathPatternRequestMatcher.pathPattern("/me")))
+                                PathPatternRequestMatcher.pathPattern("/me"))
+                        .defaultAuthenticationEntryPointFor(
+                                new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
+                                PathPatternRequestMatcher.pathPattern("/tenants/**"))
+                        .defaultAuthenticationEntryPointFor(
+                                new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
+                                PathPatternRequestMatcher.pathPattern("/session/**")))
                 .logout(logout -> logout
                         .logoutSuccessUrl("/")
                         .invalidateHttpSession(true)
@@ -75,11 +87,8 @@ public class SecurityConfig {
                         // echoes it in the X-XSRF-TOKEN header, which a cross-site
                         // attacker cannot read or set. See docs/bff-google-auth.md.
                         .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
-                        // By default Spring defers the token and only materialises it
-                        // when something reads it, so a page load sets no XSRF-TOKEN
-                        // cookie and the SPA's first write 403s. A null attribute name
-                        // forces the token to be resolved every request — i.e. the
-                        // cookie is written on first contact.
+                        // A null attribute name forces the token to be resolved every
+                        // request — i.e. the cookie is written on first contact.
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler() {{
                             setCsrfRequestAttributeName(null);
                         }}));
@@ -88,7 +97,7 @@ public class SecurityConfig {
     }
 
     @Bean
-    OAuth2UserService<OidcUserRequest, OidcUser> allowlistUserService(AllowlistProperties allowlist) {
-        return new AllowlistOidcUserService(allowlist);
+    OAuth2UserService<OidcUserRequest, OidcUser> oidcUserService() {
+        return new AllowlistOidcUserService();
     }
 }

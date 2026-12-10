@@ -12,9 +12,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Customers backed by a shared MySQL database. Because every task reads and
- * writes the same rows, requests no longer depend on which instance serves
- * them — a create on one ECS task is visible on the other.
+ * Customers backed by a shared MySQL database. Every statement is scoped to a
+ * tenant: there is no method without a {@code tenantId}, so no caller can read or
+ * write across the partition. A row in another tenant is simply not found, which
+ * the controller turns into a 404 — existence does not leak.
  */
 @Service
 public class CustomerService {
@@ -28,24 +29,28 @@ public class CustomerService {
         this.jdbc = jdbc;
     }
 
-    public List<Customer> list() {
-        return jdbc.query("SELECT id, name, email FROM customer ORDER BY id", MAPPER);
+    public List<Customer> list(long tenantId) {
+        return jdbc.query(
+                "SELECT id, name, email FROM customer WHERE tenant_id = ? ORDER BY id",
+                MAPPER, tenantId);
     }
 
-    public Optional<Customer> get(long id) {
-        return jdbc.query("SELECT id, name, email FROM customer WHERE id = ?", MAPPER, id)
-                .stream().findFirst();
+    public Optional<Customer> get(long tenantId, long id) {
+        return jdbc.query(
+                "SELECT id, name, email FROM customer WHERE tenant_id = ? AND id = ?",
+                MAPPER, tenantId, id).stream().findFirst();
     }
 
     @Transactional
-    public Customer create(CustomerInput input) {
+    public Customer create(long tenantId, CustomerInput input) {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbc.update(con -> {
             var ps = con.prepareStatement(
-                    "INSERT INTO customer (name, email) VALUES (?, ?)",
+                    "INSERT INTO customer (tenant_id, name, email) VALUES (?, ?, ?)",
                     java.sql.Statement.RETURN_GENERATED_KEYS);
-            ps.setString(1, input.getName());
-            ps.setString(2, input.getEmail());
+            ps.setLong(1, tenantId);
+            ps.setString(2, input.getName());
+            ps.setString(3, input.getEmail());
             return ps;
         }, keyHolder);
         long id = keyHolder.getKey().longValue();
@@ -53,16 +58,17 @@ public class CustomerService {
     }
 
     @Transactional
-    public Optional<Customer> update(long id, CustomerInput input) {
+    public Optional<Customer> update(long tenantId, long id, CustomerInput input) {
         int rows = jdbc.update(
-                "UPDATE customer SET name = ?, email = ? WHERE id = ?",
-                input.getName(), input.getEmail(), id);
+                "UPDATE customer SET name = ?, email = ? WHERE tenant_id = ? AND id = ?",
+                input.getName(), input.getEmail(), tenantId, id);
         return rows == 0 ? Optional.empty()
                 : Optional.of(new Customer(id, input.getName(), input.getEmail()));
     }
 
     @Transactional
-    public boolean delete(long id) {
-        return jdbc.update("DELETE FROM customer WHERE id = ?", id) > 0;
+    public boolean delete(long tenantId, long id) {
+        return jdbc.update(
+                "DELETE FROM customer WHERE tenant_id = ? AND id = ?", tenantId, id) > 0;
     }
 }
