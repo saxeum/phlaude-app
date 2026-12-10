@@ -54,3 +54,18 @@ output "cloudfront_distribution_id" {
   description = "Distribution to invalidate after publishing the app."
   value       = aws_cloudfront_distribution.main.id
 }
+
+output "alarm_topic_arn" {
+  description = "SNS topic a breach and its recovery publish to; add subscribers to it."
+  value       = aws_sns_topic.alarms.arn
+}
+
+output "dora_dashboard_name" {
+  description = "CloudWatch dashboard holding the four DORA metrics."
+  value       = aws_cloudwatch_dashboard.dora.dashboard_name
+}
+
+output "deploy_events_log_group" {
+  description = "Log group ECS deployment events are recorded to (DORA frequency/lead time)."
+  value       = aws_cloudwatch_log_group.events.name
+}
