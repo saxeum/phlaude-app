@@ -83,6 +83,14 @@ behavior() { # behavior <path pattern> <query>
   [ "$output" = "alb" ]
 }
 
+@test "the sign-in and session endpoints go to the API" {
+  for path in '/oauth2/*' '/login/*' '/logout' '/me'; do
+    run behavior "$path" TargetOriginId
+    [ "$status" -eq 0 ]
+    [ "$output" = "alb" ]
+  done
+}
+
 @test "the edge function runs on the default behaviour" {
   run config "DefaultCacheBehavior.FunctionAssociations.Items[].FunctionARN"
   [ "$status" -eq 0 ]
@@ -150,14 +158,11 @@ behavior() { # behavior <path pattern> <query>
   [[ "$output" == *"immutable"* ]]
 }
 
-@test "the API still answers on the app host" {
+@test "the API asks an anonymous viewer to sign in on the app host" {
   [ "${ENABLE_LIVE:-0}" = 1 ] || skip "set ENABLE_LIVE=1 (needs propagation)"
 
   run curl -sS -o /dev/null -w '%{http_code}' "$BASE/customers"
-  [ "$output" = "200" ]
-
-  run curl -sS -o /dev/null -w '%{content_type}' "$BASE/customers"
-  [[ "$output" == application/json* ]]
+  [ "$output" = "401" ]
 }
 
 @test "a missing asset is 404, not the app" {

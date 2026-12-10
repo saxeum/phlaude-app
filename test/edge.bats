@@ -142,10 +142,22 @@ headers() { # headers <query>
 # CloudFront takes minutes to propagate a distribution change, so these are off
 # by default: a pipeline that asserts them flakes on its own deploy.
 
-@test "a viewer can read the API" {
+@test "a viewer is asked to sign in at the API" {
   [ "${ENABLE_LIVE:-0}" = 1 ] || skip "set ENABLE_LIVE=1 (needs propagation)"
   run curl -sS -o /dev/null -w '%{http_code}' "$BASE/customers"
-  [ "$output" = "200" ]
+  [ "$output" = "401" ]
+}
+
+@test "a viewer can start Google sign-in" {
+  [ "${ENABLE_LIVE:-0}" = 1 ] || skip "set ENABLE_LIVE=1 (needs propagation)"
+  run curl -sS -o /dev/null -w '%{http_code}' "$BASE/oauth2/authorization/google"
+  [ "$output" = "302" ]
+}
+
+@test "a viewer is anonymous at /me" {
+  [ "${ENABLE_LIVE:-0}" = 1 ] || skip "set ENABLE_LIVE=1 (needs propagation)"
+  run curl -sS -o /dev/null -w '%{http_code}' "$BASE/me"
+  [ "$output" = "401" ]
 }
 
 @test "a viewer gets x-content-type-options: nosniff" {
