@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Guard the stale-image trap: if the staged change touches the app itself and a
+# local app container is running at a different commit, refuse the commit until
+# the stack is rebuilt. Docs-only commits are not blocked.
+#
+# This is deliberately a hard failure, not a reminder: a running app that lags
+# its code is exactly how a schema change looked "missing". Skip with
+# `git commit --no-verify` when you know better.
+set -euo pipefail
+
+# Files that change what the running container does.
+CHANGED="$(git diff --cached --name-only -- \
+  'src/main/**' 'src/test/**' 'pom.xml' 'Dockerfile' 'docker-compose.yml' \
+  '.mvn/**' 'mvnw' 'web/**' 'terraform/**' 2>/dev/null || true)"
+[ -z "$CHANGED" ] && exit 0
+
+# Nothing running → nothing to be stale against.
+if ! docker compose ps --status running --services 2>/dev/null | grep -q '^app$'; then
+  exit 0
+fi
+
+HEAD_SHA="$(git rev-parse HEAD)"
+CID="$(docker compose ps -q app 2>/dev/null || true)"
+RUNNING="$(docker inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$CID" 2>/dev/null || true)"
+
+if [ "$RUNNING" != "$HEAD_SHA" ]; then
+  echo "pre-commit: this change touches the app, but the local stack is not built" >&2
+  echo "  from HEAD — it would run the old code." >&2
+  echo "  running: ${RUNNING:-<none>}" >&2
+  echo "  HEAD:    $HEAD_SHA" >&2
+  echo "  fix:     make up          (rebuild + restart the stack)" >&2
+  echo "  skip:    git commit --no-verify" >&2
+  exit 1
+fi

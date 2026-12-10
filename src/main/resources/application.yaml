@@ -76,6 +76,12 @@ server:
 #   liveness  -> restart the task if the app is stuck
 #   readiness -> take the task out of rotation until it can serve
 management:
+  info:
+    env:
+      # Surface the build's commit at /actuator/info (gated like the other
+      # endpoints). ECS sets GIT_COMMIT from the image tag; CI passes the git SHA
+      # to the local build too, so the app can say which commit it is.
+      enabled: true
   endpoints:
     web:
       exposure:
@@ -85,6 +91,8 @@ management:
       probes:
         enabled: true
       show-details: never
+info:
+  commit: ${GIT_COMMIT:unknown}
   health:
     livenessstate:
       enabled: true
