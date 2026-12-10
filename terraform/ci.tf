@@ -30,11 +30,16 @@ resource "aws_iam_role" "deploy" {
       Condition = {
         StringEquals = {
           "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
-        }
-        # Only this repository, only master. Note there is no pull_request
-        # subject here: a PR gets the test job and nothing else.
-        StringLike = {
-          "token.actions.githubusercontent.com:sub" = "repo:${var.github_repo}:ref:refs/heads/master"
+          # Only this repository, only master. Note there is no pull_request
+          # subject here: a PR gets the test job and nothing else.
+          #
+          # The owner and repository IDs are part of the subject GitHub issues
+          # for this repository (created 2026-12-09): the old
+          # "repo:owner/name:ref:..." form never matches such a token, and
+          # sts:AssumeRoleWithWebIdentity fails with AccessDenied. The IDs are
+          # in the token, so quoting them here means a rename cannot widen the
+          # trust; a transfer would, and needs this value updated.
+          "token.actions.githubusercontent.com:sub" = "repo:saxeum@343752441/phlaude-app@1490492271:ref:refs/heads/master"
         }
       }
     }]
