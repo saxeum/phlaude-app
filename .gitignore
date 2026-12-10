@@ -63,3 +63,7 @@ crash.log
 # Local environment files (may hold credentials)
 .env
 .env.*
+
+# React front end
+web/node_modules/
+web/dist/
