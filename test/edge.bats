@@ -151,7 +151,8 @@ headers() { # headers <query>
 @test "a viewer can start Google sign-in" {
   [ "${ENABLE_LIVE:-0}" = 1 ] || skip "set ENABLE_LIVE=1 (needs propagation)"
   run curl -sS -o /dev/null -w '%{http_code}' "$BASE/oauth2/authorization/google"
-  [ "$output" = "302" ]
+  # Spring answers 303 See Other; 302 is equally a redirect, so accept both.
+  [ "$output" = "302" ] || [ "$output" = "303" ]
 }
 
 @test "a viewer is anonymous at /me" {
