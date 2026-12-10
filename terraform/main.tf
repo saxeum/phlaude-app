@@ -4,6 +4,10 @@ data "aws_availability_zones" "available" {
 
 locals {
   azs = slice(data.aws_availability_zones.available.names, 0, 2)
+
+  # Shared by the RDS instance (rds.tf) and the task definition below.
+  db_name     = "phlaude"
+  db_username = "phlaude"
 }
 
 # ---------------------------------------------------------------- ECR
@@ -216,6 +220,22 @@ resource "aws_iam_role_policy_attachment" "execution" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
+# The task definition pulls the DB password from Secrets Manager at launch, so
+# the execution role needs to read exactly that one secret.
+resource "aws_iam_role_policy" "execution_secrets" {
+  name = "${var.project}-execution-secrets"
+  role = aws_iam_role.execution.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "secretsmanager:GetSecretValue"
+      Resource = aws_db_instance.main.master_user_secret[0].secret_arn
+    }]
+  })
+}
+
 resource "aws_ecs_task_definition" "app" {
   family                   = var.project
   requires_compatibilities = ["FARGATE"]
@@ -243,6 +263,16 @@ resource "aws_ecs_task_definition" "app" {
     environment = [
       { name = "SERVER_PORT", value = tostring(var.container_port) },
       { name = "JAVA_OPTS", value = "-XX:MaxRAMPercentage=75.0 -XX:+ExitOnOutOfMemoryError -XX:+UseContainerSupport" },
+      # Non-secret connection details. The host is the RDS endpoint, reachable
+      # over the VPC's local route from the tasks.
+      { name = "DB_URL", value = "jdbc:mysql://${aws_db_instance.main.address}:3306/${local.db_name}" },
+      { name = "DB_USERNAME", value = local.db_username },
+    ]
+
+    # The password is injected from Secrets Manager (never in tfstate). The
+    # managed secret is JSON; ":password::" selects its password field.
+    secrets = [
+      { name = "DB_PASSWORD", valueFrom = "${aws_db_instance.main.master_user_secret[0].secret_arn}:password::" },
     ]
 
     # ECS-level health check (in addition to the ALB check)

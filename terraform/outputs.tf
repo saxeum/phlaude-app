@@ -29,3 +29,13 @@ output "alb_dns_name" {
 output "region" {
   value = var.region
 }
+
+output "db_endpoint" {
+  description = "RDS MySQL endpoint (resolves inside the VPC only)."
+  value       = aws_db_instance.main.address
+}
+
+output "db_secret_arn" {
+  description = "Secrets Manager secret holding the RDS master password."
+  value       = aws_db_instance.main.master_user_secret[0].secret_arn
+}

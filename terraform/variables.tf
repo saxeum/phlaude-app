@@ -51,3 +51,15 @@ variable "log_retention_days" {
   type        = number
   default     = 14
 }
+
+variable "db_instance_class" {
+  description = "RDS instance class for MySQL."
+  type        = string
+  default     = "db.t4g.micro"
+}
+
+variable "db_backup_retention_days" {
+  description = "Automated backup retention for the database, in days."
+  type        = number
+  default     = 1
+}

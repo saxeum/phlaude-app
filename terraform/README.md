@@ -8,6 +8,8 @@ Provisions the AWS-side infrastructure for `phlaude-app`:
 - **ALB**, internal, TLS on 443, reachable only from inside the VPC through a
   **CloudFront VPC origin**
 - **ECS cluster + Fargate service** (2 tasks), CloudWatch logs, IAM execution role
+- **RDS MySQL** (`db.t4g.micro`, single-AZ, private subnets) shared by the tasks,
+  with the master password in **Secrets Manager**
 - **ACM** certificates and a **CloudFront** distribution serving
   `https://api.<domain>`, with the API's DNS records managed in **Cloudflare**
 
