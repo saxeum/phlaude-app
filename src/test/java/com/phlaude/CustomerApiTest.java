@@ -87,6 +87,17 @@ class CustomerApiTest {
     }
 
     @Test
+    void rejectsNamesOverTheSpecifiedMaxLength() throws Exception {
+        // 100 is allowed; 101 must be a 400 from validation, not the database's
+        // VARCHAR(255) truncation, which used to surface as a 500.
+        create("A".repeat(100), "max@example.com");
+        mvc.perform(post("/customers")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"" + "A".repeat(101) + "\",\"email\":\"over@example.com\"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void unknownCustomerIs404() throws Exception {
         mvc.perform(get("/customers/99999999")).andExpect(status().isNotFound());
     }
