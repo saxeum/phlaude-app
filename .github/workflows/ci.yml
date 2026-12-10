@@ -44,10 +44,10 @@ jobs:
       - name: Validate
         run: terraform validate -no-color
 
-  # Deploy only what master built: a merge rolls the service, a PR stops after
-  # the checks above. Credentials come from OIDC (no stored keys), and the role
-  # is scoped to this repository, this branch, this service and this ECR repo —
-  # see terraform/ci.tf.
+  # Deploy only what master built: a merge builds the image and applies the
+  # stack, a PR stops after the checks above. Credentials come from OIDC (no
+  # stored keys), and the role trusts only this repository and this branch — see
+  # terraform/ci.tf.
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     needs: [test, terraform]
@@ -81,14 +81,24 @@ jobs:
       - name: Validate
         run: terraform -chdir=terraform validate -no-color
 
-      # Plan against the live state to catch drift before rolling the service.
-      # Refreshes existing resources, so it needs read access to them (see
-      # terraform/ci.tf) and the Cloudflare token for the DNS zone data source.
+      # The image tag is this commit, so a task definition revision always names
+      # the build it runs. Saved to a file: the apply below is the plan above,
+      # not a second opinion computed later.
       - name: Plan
-        run: terraform -chdir=terraform plan -input=false -no-color -lock-timeout=5m
+        run: |
+          terraform -chdir=terraform plan -input=false -no-color -lock-timeout=5m \
+            -var "image_tag=${GITHUB_SHA}" -out=tfplan
+          terraform -chdir=terraform show -no-color tfplan
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
-      # Builds the image from this commit, pushes it to ECR, rolls the service.
-      - name: Build, push and roll
-        run: ./terraform/deploy.sh
+      # The task definition has to name an image that exists, so build and push
+      # first. With an immutable repository this is the only write of the tag.
+      - name: Build and push image
+        run: ./terraform/deploy.sh "${GITHUB_SHA}"
+
+      # The pipeline is the only writer, except for IAM (see terraform/ci.tf).
+      - name: Apply
+        run: terraform -chdir=terraform apply -input=false -no-color tfplan
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
