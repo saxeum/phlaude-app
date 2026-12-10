@@ -102,3 +102,9 @@ jobs:
         run: terraform -chdir=terraform apply -input=false -no-color tfplan
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
+      # Assert the edge is configured as the stack claims: WAF attached with the
+      # rate rule, logging on, security headers set. Control-plane facts, so no
+      # waiting for CloudFront to propagate.
+      - name: Verify the edge
+        run: ./scripts/verify-edge.sh

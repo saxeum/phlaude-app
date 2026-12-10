@@ -73,9 +73,10 @@ resource "aws_acm_certificate_validation" "edge" {
 
 # ---------------------------------------------------------------- VPC origin
 # The provider (6.x) exposes no security_group_ids on a VPC origin, so the ALB
-# admits the whole VPC on 443. Nothing outside the VPC has a route to it, which
-# is the control that matters; tighten it to the endpoint's SG if the provider
-# grows the argument.
+# does not admit the endpoint's SG. It admits AWS's CloudFront origin-facing
+# prefix list (main.tf); nothing else has a route to it, which is the control
+# that matters. Tighten it to the endpoint's SG if the provider grows the
+# argument.
 resource "aws_cloudfront_vpc_origin" "alb" {
   vpc_origin_endpoint_config {
     name                   = "${var.project}-alb"
@@ -102,8 +103,8 @@ data "aws_cloudfront_origin_request_policy" "all_viewer" {
   name = "Managed-AllViewer"
 }
 
-resource "aws_cloudfront_response_headers_policy" "hsts" {
-  name = "${var.project}-hsts"
+resource "aws_cloudfront_response_headers_policy" "security" {
+  name = "${var.project}-security"
 
   security_headers_config {
     strict_transport_security {
@@ -111,6 +112,135 @@ resource "aws_cloudfront_response_headers_policy" "hsts" {
       include_subdomains         = true
       preload                    = false
       override                   = true
+    }
+
+    # The API returns only JSON, so it never needs a MIME sniff or a frame.
+    content_type_options {
+      override = true
+    }
+
+    frame_options {
+      frame_option = "DENY"
+      override     = true
+    }
+  }
+}
+
+# ---------------------------------------------------------------- WAF
+# CloudFront reads WAF ACLs only from us-east-1, and scope CLOUDFRONT means this
+# ACL cannot be attached to anything but a distribution.
+resource "aws_wafv2_web_acl" "edge" {
+  provider = aws.us_east_1
+  name     = "${var.project}-edge"
+  scope    = "CLOUDFRONT"
+
+  default_action {
+    allow {}
+  }
+
+  # 100 requests per 5 minutes per IP: enough for a page of API calls, small
+  # enough that the load test trips it. The window is WAF's, not this stack's.
+  rule {
+    name     = "rate-limit"
+    priority = 1
+
+    action {
+      block {}
+    }
+
+    statement {
+      rate_based_statement {
+        limit              = 100
+        aggregate_key_type = "IP"
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "rate-limit"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  # AWS's baseline. `none` respects the group's actions; `count` would attach
+  # ~700 WCU of rules that then do nothing.
+  rule {
+    name     = "aws-common"
+    priority = 2
+
+    override_action {
+      none {}
+    }
+
+    statement {
+      managed_rule_group_statement {
+        name        = "AWSManagedRulesCommonRuleSet"
+        vendor_name = "AWS"
+      }
+    }
+
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "aws-common"
+      sampled_requests_enabled   = true
+    }
+  }
+
+  visibility_config {
+    cloudwatch_metrics_enabled = true
+    metric_name                = "${var.project}-edge"
+    sampled_requests_enabled   = true
+  }
+
+  tags = { Name = "${var.project}-edge" }
+}
+
+# ---------------------------------------------------------------- Access logs
+# CloudFront's standard logs are objects delivered into this bucket by the
+# log-delivery-write ACL, so the bucket keeps ACLs enabled; a bucket with
+# BucketOwnerEnforced cannot accept them.
+data "aws_caller_identity" "current" {}
+
+resource "aws_s3_bucket" "logs" {
+  bucket        = "${var.project}-logs-${data.aws_caller_identity.current.account_id}"
+  force_destroy = true # `terraform destroy` would otherwise stall on 30 days of logs
+
+  tags = { Name = "${var.project}-logs" }
+}
+
+resource "aws_s3_bucket_ownership_controls" "logs" {
+  bucket = aws_s3_bucket.logs.id
+
+  rule {
+    object_ownership = "BucketOwnerPreferred"
+  }
+}
+
+resource "aws_s3_bucket_acl" "logs" {
+  bucket     = aws_s3_bucket.logs.id
+  acl        = "log-delivery-write"
+  depends_on = [aws_s3_bucket_ownership_controls.logs]
+}
+
+resource "aws_s3_bucket_public_access_block" "logs" {
+  bucket                  = aws_s3_bucket.logs.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "logs" {
+  bucket = aws_s3_bucket.logs.id
+
+  rule {
+    id     = "expire"
+    status = "Enabled"
+
+    filter {}
+
+    expiration {
+      days = 30
     }
   }
 }
@@ -147,6 +277,15 @@ resource "aws_cloudfront_distribution" "main" {
   http_version    = "http2and3"
   aliases         = [local.api_fqdn]
   comment         = "${var.project} API"
+  web_acl_id      = aws_wafv2_web_acl.edge.arn
+
+  # One object per request, path and status; enough to answer "which request
+  # was the 5xx" without cookies or query strings.
+  logging_config {
+    bucket          = aws_s3_bucket.logs.bucket_domain_name
+    prefix          = "edge/"
+    include_cookies = false
+  }
 
   origin {
     # The VPC origin's own resource name (the ALB). The origin domain must have
@@ -167,7 +306,7 @@ resource "aws_cloudfront_distribution" "main" {
 
     cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
     origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer.id
-    response_headers_policy_id = aws_cloudfront_response_headers_policy.hsts.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
 
     function_association {
       event_type   = "viewer-request"
@@ -176,6 +315,9 @@ resource "aws_cloudfront_distribution" "main" {
   }
 
   restrictions {
+    # No country rule: the API has no user model and no jurisdiction, so a geo
+    # policy would be a decision nobody asked for, and it would not stop the
+    # traffic the rate rule exists to stop.
     geo_restriction {
       restriction_type = "none"
     }
