@@ -59,9 +59,9 @@ the isolation mechanism.
 2. `TenantProvisioning.onLogin(user)`:
    - upsert `app_user` by `oidc_subject`;
    - accept pending invites matching the verified email (Milestone 3);
-   - ensure the user has a membership. If none and the global allowlist admits
-     the email, create a personal tenant and an `owner` membership. If none and
-     the allowlist does not admit it, deny the login.
+   - require a membership. Tenants are not self-created: a membership comes from
+     an invite or from the operator seeding the tenant (see *Onboarding* below).
+     A verified email with neither is denied. Membership is the only gate.
 3. `AuthenticationSuccessHandler` sets `ACTIVE_TENANT` in `HttpSession` to the
    first membership's id (or the legacy tenant for the configured legacy owner).
    Store the id, not the tenant record: a rename or role change must not be
@@ -119,13 +119,32 @@ provisioning attach that verified address to tenant 1 as `owner`; remove the
 setting once the membership exists. If the rows are disposable, drop tenant 1
 instead. This is an open decision below, not a silently chosen default.
 
+## Onboarding
+
+Tenants are not self-created. A membership is the only gate, and it arrives one
+of two ways:
+
+- **An invite** from a tenant admin (Milestone 3); or
+- **The operator seeding the tenant** — `insert tenant` plus the first
+  membership or invite — by hand at the MySQL prompt, behind one
+  `TenantService.create(name, adminEmails)` method, so the tenant and its first
+  owner are created together and no tenant is ever ownerless. The operator path
+  is the current role: whoever holds prod DB write, the same person who applies
+  the migration.
+
+The seed is the shared substrate: a guarded admin API is the same insert with a
+check in front. Decision recorded in `docs/who-creates-a-tenant.pdf`. A
+non-public admin app to wrap it is parked as a backlog task (#84); it is not part
+of Milestones 1-4.
+
 ## Server changes
 
 New package `com.phlaude.tenancy`:
 
 | Piece | Responsibility |
 | --- | --- |
-| `TenantProvisioning` | upsert user, accept invites, create personal tenant, attach legacy owner |
+| `TenantProvisioning` | upsert user, accept invites, require a membership, attach legacy owner |
+| `TenantService` | create a tenant with its first admin(s) — the operator seed and the future admin API |
 | `TenantAccess` | active tenant from session, membership check, switch, summary |
 | `TenantController` | members and invites under `/tenants/{id}` (Milestone 3) |
 | `SessionController` | `PUT /session/tenant` |
@@ -140,9 +159,11 @@ Existing files that change:
 - `MeController`: returns `{email, name, activeTenant:{id,name,role},
   tenants:[{id,name,role}]}` instead of the current email/name map.
 - `AllowlistOidcUserService`: the allowlist stops being the only gate. An
-  invited member is admitted without being in `ALLOWED_EMAILS`; an uninvited
-  email may get a personal tenant only if the allowlist admits it. Move the
-  check to provisioning so membership wins over the global list.
+  invited or seeded member is admitted without being in `ALLOWED_EMAILS`; a
+  verified email with no membership is denied. Move the check to provisioning so
+  membership wins over the global list. With onboarding explicit, `ALLOWED_EMAILS`
+  narrows to the addresses permitted to hold *any* membership at all (a coarse
+  outer gate); it no longer mints personal tenants.
 - `SecurityConfig`: register the success handler that provisions and selects the
   first tenant; keep `/tenants/**` and `/session/**` authenticated and CSRF
   protected. `/me`, `/customers` and the auth paths keep their current rules.
@@ -154,7 +175,7 @@ the session, not a query parameter or a body field.
 
 ## API additions
 
-Milestone 2 (personal tenant):
+Milestone 2 (seeded tenant):
 
 | Method | Path | Result |
 | --- | --- | --- |
@@ -188,9 +209,10 @@ to or an owner action as a member; `404` a customer or invite in another tenant;
 - Header: show the active tenant name; show a `<select>` only when the user has
   more than one tenant. Changing it calls `api.switchTenant(id)`, then
   `refresh()`.
-- The signed-out and first-login paths stay as they are. A user with no
-  membership is provisioned a personal tenant at login, so the UI has a tenant
-  immediately.
+- The signed-out and first-login paths stay as they are. A user is admitted only
+  with an invite or a seeded membership; a tenant exists before the first admin
+  signs in, so the UI has a tenant immediately. A user with no membership is
+  denied at login, not handed a tenant.
 - Milestone 3 adds a small team panel (members, pending invites, invite email)
   visible to owners. No router and no new page: it is a panel, like the customer
   form.
@@ -220,10 +242,10 @@ routed.
 - **Authorization:** switching to a tenant the user is not a member of is `403`;
   an owner-only endpoint as a member is `403`; a revoked member is refused on
   the next request even if the session still names the tenant.
-- **Provisioning:** first login creates one personal tenant and one owner;
-  second login creates no duplicate; an invited email gets membership; a
-  non-invited email outside the allowlist is denied; last owner cannot be
-  removed.
+- **Provisioning:** a seeded tenant + first owner is reachable at first sign-in;
+  a login with no invite and no membership is denied (no tenant is minted); an
+  invited email gets membership; a second login creates no duplicate; the last
+  owner cannot be removed.
 - **Session/CSRF:** switch and invite writes without the XSRF token are `403`;
   the active tenant survives the two ECS tasks because it is in MySQL.
 - **Front end:** switcher and invite visibility; `me()` shape.
@@ -242,8 +264,9 @@ anything; that is part of Milestone 2, not an afterthought.
 | Client-chosen tenant | no tenant id in customer requests; active comes from the session |
 | CSRF on switch/invite | existing `CookieCsrfTokenRepository` and `X-XSRF-TOKEN` |
 | Invite abuse | owner-only, verified Google email, no bearer token in a URL |
+| Onboarding privilege | tenant creation is a DB-write (operator) action, not an app one; the future admin API (backlog #84) must not be publicly reachable |
 | Last-owner lockout | refuse removing or demoting the last owner |
-| Open signup | `ALLOWED_EMAILS` still gates new personal tenants; `*` is an explicit decision |
+| Open signup | no self-service signup: a membership comes only from an invite or an operator seed; `ALLOWED_EMAILS` is a coarse outer gate over who may hold one |
 | Noisy tenant | shared pool and database; per-tenant quotas are not in this cut |
 | Restore/delete | whole-database restore; per-tenant export/delete is later |
 
@@ -257,7 +280,9 @@ anything; that is part of Milestone 2, not an afterthought.
 3. **Team tenants.** Invites by verified email, owner/member roles, member and
    invite management, tenant switcher, edge paths for `/tenants/*` and
    `/session/*`. This is what makes it multi-tenant for a team rather than one
-   silo per user.
+   silo per user. Onboarding is the operator seed (`TenantService.create`) plus
+   these invites; a non-public admin app to wrap the seed is parked as a backlog
+   task (#84), not part of this milestone.
 4. **Operations.** Per-tenant export/delete, quotas, audit and restore. Not
    required to call the feature multi-tenant; revisit when a tenant asks.
 
@@ -272,17 +297,21 @@ provisioning, tenant access, controllers and the customer-scoping changes;
 ~300–400 lines of tests; ~120 lines in the web app; two extra paths in
 `terraform/edge.tf`.
 
-The subtraction available is to stop after Milestone 2: personal tenants and
-isolation, no invites, no team panel, no tenant switcher. That removes most of
-Milestone 3's code, but it also removes shared tenancy, leaving one silo per
-user.
+The subtraction available is to stop after Milestone 2: isolation with a single
+seeded tenant, no invites, no team panel, no tenant switcher. That removes most
+of Milestone 3's code, but it also removes shared tenancy, leaving one silo per
+tenant.
 
 ## Open questions
 
-1. Does the first release need shared team tenants, or is one personal tenant
-   per user enough until invitations exist?
-2. Is signup open (`ALLOWED_EMAILS=*`), allowlisted, or invite-only? This
-   decides the abuse controls before the first public tenant is created.
+1. ~~Shared team tenants in the first release, or one personal tenant per user?~~
+   **Resolved:** no self-service signup. A tenant is seeded by the operator and
+   its first admin nominated at creation; members join by invite. Shared tenants
+   are the model from the start.
+2. ~~Signup open, allowlisted, or invite-only?~~ **Resolved:** invite-only.
+   `ALLOWED_EMAILS` narrows to a coarse outer gate over who may hold a
+   membership; it no longer mints tenants. Tenant creation is an operator action
+   (`docs/who-creates-a-tenant.pdf`).
 3. Who owns the existing customers, and is that data disposable or must it move
    to the `Legacy` tenant with a named owner?
 4. Are `owner` and `member` the only roles, or is a read-only role needed now?
