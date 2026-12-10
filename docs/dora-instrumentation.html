@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>DORA for this stack — instrumenting the four delivery metrics</title>
+<style>
+  @page { size: A4; margin: 20mm 18mm 22mm 18mm;
+    @bottom-center { content: counter(page) " / " counter(pages);
+      font-family: "Nimbus Mono PS","Courier New",monospace; font-size: 9pt; color:#666; } }
+  html { font-size: 11.5pt; }
+  body { font-family: "EB Garamond", Garamond, serif; line-height: 1.42;
+         color: #1a1a1a; text-align: justify; hyphens: auto; }
+  h1 { font-size: 21pt; font-weight: 600; margin: 0 0 .2em; line-height:1.15; }
+  h2 { font-size: 15pt; font-weight: 600; margin: 1.1em 0 .35em; border-bottom: 1px solid #ccc;
+       padding-bottom: .12em; }
+  h3 { font-size: 12.5pt; font-weight: 600; margin: .9em 0 .25em; }
+  p, li { margin: .38em 0; }
+  ol, ul { margin: .3em 0 .5em 1.3em; padding: 0; }
+  li { margin: .22em 0; }
+  strong { font-weight: 600; }
+  code, pre, .mono { font-family: "Nimbus Mono PS","Courier New",Courier,monospace; }
+  code { font-size: .82em; background: #f4f4f2; padding: 0 .25em; border-radius: 3px; }
+  pre { font-size: 8.6pt; line-height: 1.34; background: #f7f7f4; border: 1px solid #e2e2dc;
+        border-radius: 5px; padding: .7em .9em; white-space: pre; text-align: left; }
+  table { border-collapse: collapse; width: 100%; margin: .7em 0; font-size: 10pt; }
+  th, td { border: 1px solid #d5d5cd; padding: .32em .5em; text-align: left; vertical-align: top; }
+  th { background: #eef0ee; font-weight: 600; }
+  td code, th code { font-size: .85em; }
+  h2:first-of-type { margin-top: .4em; }
+  .lead { font-size: 11.5pt; }
+  .note { font-size: 10pt; color:#444; }
+</style></head>
+<body>
+
+<h1>DORA for this stack:<br>instrumenting the four delivery metrics</h1>
+
+<p class="lead">Short version: <strong>you can measure the four DORA metrics without adding a service.</strong> This stack already runs everything the numbers need — a CI deploy job, an ALB that counts its own 5xx, ECS tasks that announce a rollout, and CloudWatch to watch them. The work is not building a metrics platform; it is <em>joining</em> resources that already exist and writing down what each number means. This note is how it landed, what it deliberately does not do, and the one gap that is still open.</p>
+
+<h2>What "being DORA tracked" means here</h2>
+<p>DORA — DevOps Research and Assessment, <em>not</em> the EU resilience act — is the annual State of DevOps research and its four delivery metrics:</p>
+<table>
+<tr><th>#</th><th>Metric</th><th>Question</th><th>Source in this stack</th></tr>
+<tr><td>1</td><td><strong>Deployment Frequency</strong></td><td>how often we ship</td><td>ECS deployment state changes</td></tr>
+<tr><td>2</td><td><strong>Lead Time for Changes</strong></td><td>commit &rarr; running in prod</td><td>deploy event &times; the commit SHA</td></tr>
+<tr><td>3</td><td><strong>Change Failure Rate</strong></td><td>% of deploys that fail</td><td>ALB target 5xx</td></tr>
+<tr><td>4</td><td><strong>Time to Restore</strong></td><td>detect &rarr; recover</td><td>the alarm's recovery transition</td></tr>
+</table>
+<p>It is not a compliance checkbox. The point is that every deploy, every commit and every incident is <em>an event you can join</em>, measured per service and reviewed on a cadence. The one guardrail that matters: measure the system, never rank people, and never read a frequency number without a failure number beside it.</p>
+
+<h2>The shape of the fix</h2>
+<p>Nothing new runs. The four metrics are read off resources that were already there:</p>
+<pre>git push ──► CI (test, web, terraform) ──► image ──► ECS deploy ──► ALB ──► CloudFront ──► traffic
+   │            │                            │            │
+   │ lead time ─┘                            │  deploy    │
+   └──────────────────────────────────────► event ◄──────┘
+                                             │
+                     CloudWatch ◄────────────┴──► alarm ──► SNS
+                        (dashboard)              (CFR, MTTR)</pre>
+
+<h2>What each resource produces</h2>
+<table>
+<tr><th>Resource</th><th>Metric</th><th>Why this shape</th></tr>
+<tr><td><code>&lt;project&gt;-ecs-deploy</code> event rule &rarr; log group</td><td>Frequency + Lead Time</td><td>matches <code>SERVICE_DEPLOYMENT_COMPLETED</code>/<code>_FAILED</code>: the end of a rollout, not every state flap</td></tr>
+<tr><td><code>&lt;project&gt;-alb-5xx</code> alarm</td><td>Change Failure Rate</td><td><code>Sum</code> of target 5xx &ge; 5 over two 5-minute periods — a bad task, not the edge, and not one flapping request</td></tr>
+<tr><td>the alarm's <code>ok_actions</code></td><td>Time to Restore</td><td>the recovery transition, published to the same topic as the breach, dated</td></tr>
+<tr><td><code>&lt;project&gt;-dora</code> dashboard</td><td>the review pane</td><td>deploys, 5xx, p50/p99 latency and unhealthy hosts in one view</td></tr>
+<tr><td><code>RequestIdFilter</code></td><td>attribution</td><td><code>X-Request-Id</code> on every request and response, into the MDC, so a failure joins to the request</td></tr>
+</table>
+
+<h3>Change Failure Rate and Time to Restore are the same alarm</h3>
+<p>A bad deploy shows up as 5xx at the ALB, so the alarm <em>is</em> the change-failure signal. Its <code>ok_actions</code> is the other half: the transition back to OK is a dated "service restored" event on the same channel. One resource, two metrics, which is why the pair is honest — you cannot count the failure without also seeing the recovery.</p>
+
+<h3>Deploy frequency is derived, not reported</h3>
+<p>There is no "deploys" API to poll. The ECS deployment state-change event is the deploy outcome, and it already carries the cluster and the commit the task revision names — because the image tag <em>is</em> the git SHA and the repository is immutable. The event is the frequency count and the lead-time anchor in one.</p>
+
+<h2>What this deliberately does not do</h2>
+<ul>
+<li><strong>No new runtime.</strong> No exporter, no sidecar, no metrics endpoint. CloudWatch is the store; the pieces that emit are the pipeline and the load balancer.</li>
+<li><strong>No edge change.</strong> The request id is an origin header, not a CloudFront response-headers policy — the edge cannot know which request the app saw.</li>
+<li><strong>No subscriber wired by Terraform.</strong> An email endpoint needs a confirmation dance Terraform cannot own, so subscribing a human to the alarm topic stays an out-of-band step. Until someone subscribes, a breach pages nobody — that is the honest limitation of this cut.</li>
+<li><strong>Container Insights needed nothing.</strong> It was already <code>enabled</code> on the cluster.</li>
+</ul>
+
+<h2>The one claim we could not make from CI</h2>
+<p class="note">The bats suite that asserts all of this runs only in the <code>deploy</code> job, which is gated to <code>master</code>. So PR CI validates the Terraform but never runs the assertions against AWS; the first execution is the post-merge apply. That is not a detail — the very first master run after this landed went red on a bad assertion (a positional check on alarm dimensions CloudWatch does not order), and no PR could have caught it. A read-only control-plane pass on PRs would close it. It is the next fix, not this one.</p>
+
+<h2>Where this goes next</h2>
+<ul>
+<li><strong>The quality guardrail goes both ways.</strong> The same deploy events and CFR feed the AI-SDLC epic: is AI-assisted work delivered faster, and does it fail or revert more?</li>
+<li><strong>A metrics endpoint</strong> (the <code>../cfml</code> <code>Dora.java</code> equivalent) is optional — only if the CloudWatch view stops being enough.</li>
+<li><strong>Subscribe the topic</strong>, or the failure signal is decorative.</li>
+</ul>
+
+<p class="note">Code: <code>terraform/observability.tf</code>, <code>src/main/java/com/phlaude/web/RequestIdFilter.java</code>, <code>test/dora.bats</code>. Model: <code>docs/DORA.md</code>. Epic #21.</p>
+
+</body></html>
