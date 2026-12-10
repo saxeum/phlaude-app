@@ -39,3 +39,8 @@ output "db_secret_arn" {
   description = "Secrets Manager secret holding the RDS master password."
   value       = aws_db_instance.main.master_user_secret[0].secret_arn
 }
+
+output "deploy_role_arn" {
+  description = "Role GitHub Actions assumes to deploy; set as the workflow's role-to-assume."
+  value       = aws_iam_role.deploy.arn
+}
