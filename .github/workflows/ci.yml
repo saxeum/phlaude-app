@@ -103,8 +103,9 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
-      # Assert the edge is configured as the stack claims: WAF attached with the
-      # rate rule, logging on, security headers set. Control-plane facts, so no
-      # waiting for CloudFront to propagate.
-      - name: Verify the edge
-        run: ./scripts/verify-edge.sh
+      # The tests, not a report: bats asks AWS what the edge is configured to do,
+      # and goes red when a piece disappears.
+      - name: Edge checks
+        run: |
+          npm install -g bats@1
+          bats test/edge.bats

@@ -1,0 +1,183 @@
+#!/usr/bin/env bats
+#
+# Edge integration checks: what the deployed edge says it does, asked of AWS
+# and of CloudFront itself.
+#
+#   bats test/edge.bats                  control plane — deterministic after apply
+#   ENABLE_LIVE=1 bats test/edge.bats    also what a viewer gets; needs
+#                                        CloudFront propagation (minutes)
+#   ENABLE_BURST=1 ...                   also trip the rate rule; your IP stays
+#                                        blocked for the rest of the 5-minute
+#                                        window
+#
+# Needs AWS credentials that can read CloudFront and WAF — the deploy role has
+# exactly that, so the deploy job runs the control-plane tests after applying.
+
+setup_file() {
+  export BASE="${BASE:-https://api.phlaude.com}"
+  export PROJECT="${PROJECT:-phlaude-app}"
+  export WAF_REGION="${WAF_REGION:-us-east-1}"
+
+  local host="${BASE#https://}"
+  export HOST="${host%%/*}"
+
+  export DIST
+  DIST="$(aws cloudfront list-distributions \
+    --query "DistributionList.Items[?contains(Aliases.Items, '${HOST}')].Id | [0]" \
+    --output text)"
+  if [ -z "$DIST" ] || [ "$DIST" = "None" ]; then
+    echo "no CloudFront distribution aliased ${HOST}" >&2
+    return 1
+  fi
+
+  export ATTACHED_ACL
+  ATTACHED_ACL="$(aws cloudfront get-distribution-config --id "$DIST" \
+    --query 'DistributionConfig.WebACLId' --output text)"
+
+  export LOG_ENABLED LOG_BUCKET
+  LOG_ENABLED="$(aws cloudfront get-distribution-config --id "$DIST" \
+    --query 'DistributionConfig.Logging.Enabled' --output text)"
+  LOG_BUCKET="$(aws cloudfront get-distribution-config --id "$DIST" \
+    --query 'DistributionConfig.Logging.Bucket' --output text)"
+
+  export HEADERS_ID
+  HEADERS_ID="$(aws cloudfront list-response-headers-policies \
+    --query "ResponseHeadersPolicyList.Items[?ResponseHeadersPolicy.ResponseHeadersPolicyConfig.Name=='${PROJECT}-security'].ResponseHeadersPolicy.Id | [0]" \
+    --output text)"
+}
+
+waf_acl_arn() {
+  aws wafv2 list-web-acls --scope CLOUDFRONT --region "$WAF_REGION" \
+    --query "WebACLs[?Name=='${PROJECT}-edge'].ARN" --output text
+}
+
+waf_rule() { # waf_rule <rule> <query>
+  aws wafv2 get-web-acl --name "${PROJECT}-edge" --scope CLOUDFRONT \
+    --region "$WAF_REGION" \
+    --query "WebACL.Rules[?Name=='$1'].$2 | [0]" --output text
+}
+
+headers() { # headers <query>
+  aws cloudfront get-response-headers-policy --id "$HEADERS_ID" \
+    --query "ResponseHeadersPolicy.ResponseHeadersPolicyConfig.SecurityHeadersConfig.$1" \
+    --output text
+}
+
+# ---------------------------------------------------------------- WAF
+
+@test "the edge web ACL exists" {
+  run waf_acl_arn
+  [ "$status" -eq 0 ]
+  [ -n "$output" ]
+  [ "$output" != "None" ]
+}
+
+@test "the distribution is attached to the edge web ACL" {
+  run waf_acl_arn
+  [ "$status" -eq 0 ]
+  [ "$ATTACHED_ACL" = "$output" ]
+}
+
+@test "the rate rule allows 100 requests per 5 minutes per IP" {
+  run waf_rule rate-limit Statement.RateBasedStatement.Limit
+  [ "$status" -eq 0 ]
+  [ "$output" = "100" ]
+}
+
+@test "the rate rule blocks rather than counts" {
+  run waf_rule rate-limit Action.Block
+  [ "$status" -eq 0 ]
+  [ "$output" != "None" ]
+}
+
+@test "the managed baseline rule group is on and not in count mode" {
+  run waf_rule aws-common Statement.ManagedRuleGroupStatement.Name
+  [ "$status" -eq 0 ]
+  [ "$output" = "AWSManagedRulesCommonRuleSet" ]
+
+  run waf_rule aws-common OverrideAction
+  [ "$status" -eq 0 ]
+  [ "$output" != "None" ]
+}
+
+# ---------------------------------------------------------------- Logging
+
+@test "access logging is enabled" {
+  [ "$LOG_ENABLED" = "True" ]
+}
+
+@test "access logs land in the project bucket" {
+  [[ "$LOG_BUCKET" == *"${PROJECT}-logs-"* ]]
+}
+
+# ---------------------------------------------------------------- Headers
+
+@test "the security headers policy exists" {
+  [ -n "$HEADERS_ID" ]
+  [ "$HEADERS_ID" != "None" ]
+}
+
+@test "X-Content-Type-Options: nosniff is set" {
+  run headers ContentTypeOptions.Override
+  [ "$status" -eq 0 ]
+  [ "$output" = "True" ]
+}
+
+@test "X-Frame-Options is DENY" {
+  run headers FrameOptions.FrameOption
+  [ "$status" -eq 0 ]
+  [ "$output" = "DENY" ]
+}
+
+@test "HSTS max-age is one year" {
+  run headers StrictTransportSecurity.AccessControlMaxAgeSec
+  [ "$status" -eq 0 ]
+  [ "$output" = "31536000" ]
+}
+
+# ---------------------------------------------------------------- Viewer side
+# CloudFront takes minutes to propagate a distribution change, so these are off
+# by default: a pipeline that asserts them flakes on its own deploy.
+
+@test "a viewer can read the API" {
+  [ "${ENABLE_LIVE:-0}" = 1 ] || skip "set ENABLE_LIVE=1 (needs propagation)"
+  run curl -sS -o /dev/null -w '%{http_code}' "$BASE/customers"
+  [ "$output" = "200" ]
+}
+
+@test "a viewer gets x-content-type-options: nosniff" {
+  [ "${ENABLE_LIVE:-0}" = 1 ] || skip "set ENABLE_LIVE=1 (needs propagation)"
+  run bash -c 'curl -sSI "$BASE/customers" | tr -d "\r" | grep -qi "^x-content-type-options: nosniff$"'
+  [ "$status" -eq 0 ]
+}
+
+@test "a viewer gets x-frame-options: DENY" {
+  [ "${ENABLE_LIVE:-0}" = 1 ] || skip "set ENABLE_LIVE=1 (needs propagation)"
+  run bash -c 'curl -sSI "$BASE/customers" | tr -d "\r" | grep -qi "^x-frame-options: DENY$"'
+  [ "$status" -eq 0 ]
+}
+
+@test "a viewer gets strict-transport-security" {
+  [ "${ENABLE_LIVE:-0}" = 1 ] || skip "set ENABLE_LIVE=1 (needs propagation)"
+  run bash -c 'curl -sSI "$BASE/customers" | tr -d "\r" | grep -qi "^strict-transport-security: max-age=31536000"'
+  [ "$status" -eq 0 ]
+}
+
+@test "the actuator probes are hidden from a viewer" {
+  [ "${ENABLE_LIVE:-0}" = 1 ] || skip "set ENABLE_LIVE=1 (needs propagation)"
+  run curl -sS -o /dev/null -w '%{http_code}' "$BASE/actuator/health"
+  [ "$output" = "404" ]
+}
+
+# The rate rule is per IP: this blocks the caller for the rest of the window, so
+# it is opt-in and must never run inside the deploy.
+
+@test "a burst trips the rate rule" {
+  [ "${ENABLE_BURST:-0}" = 1 ] || skip "set ENABLE_BURST=1 (blocks your IP for 5 minutes)"
+  local blocked=0 code
+  for _ in $(seq 1 130); do
+    code="$(curl -sS -o /dev/null -w '%{http_code}' "$BASE/customers" || true)"
+    case "$code" in 403|429) blocked=$((blocked + 1)) ;; esac
+  done
+  [ "$blocked" -gt 0 ]
+}

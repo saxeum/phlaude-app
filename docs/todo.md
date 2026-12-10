@@ -39,7 +39,7 @@ touches and how to tell it is done.
   `CLOUDFRONT`-scope WAF ACL (in `us-east-1`): a rate rule of 100 requests per
   5 minutes per IP, plus `AWSManagedRulesCommonRuleSet`. CloudFront writes
   standard logs to `phlaude-app-logs-*` with a 30-day expiry.
-  `scripts/verify-edge.sh` asserts the ACL, the logging and the headers from the
+  `bats test/edge.bats` asserts the ACL, the logging and the headers from the
   control plane, and the deploy job runs it after every apply. Not proven yet:
   a real burst returning 403 (`--burst`) and a log object appearing — both cost
   a 5-minute block or propagation time, so they stay manual.
@@ -89,7 +89,7 @@ touches and how to tell it is done.
       `AWSManagedRulesCommonRuleSet`, which can false-positive on legitimate
       JSON.
 
-- [ ] **Access logs are unverified end to end.** `scripts/verify-edge.sh`
+- [ ] **Access logs are unverified end to end.** `test/edge.bats`
       asserts that logging is enabled; nothing proves a request becomes an
       object. Check it once by hand after propagation, then decide whether a
       sampled CI check is worth the flake.

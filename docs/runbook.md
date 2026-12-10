@@ -62,8 +62,8 @@ inside the VPC while the internet cannot:
 curl -s -o /dev/null -w '%{http_code}\n' "$BASE/actuator/health"   # 404
 ```
 
-Section 3 has the probes themselves, and `./scripts/verify-edge.sh --live`
-checks these answers together with the security headers, WAF and logging.
+Section 3 has the probes themselves, and `bats test/edge.bats` runs the whole
+check (with `ENABLE_LIVE=1` once CloudFront has propagated the last change).
 
 ## 3. Check the running service (AWS-side, no public path needed)
 
