@@ -21,6 +21,38 @@ spring:
     init:
       mode: always
 
+  # Sessions in the shared MySQL (#49): enabled in SessionConfig via
+  # @EnableJdbcHttpSession, with the tables created by schema.sql. The
+  # spring.session.* properties are not used — Boot 4 has no session
+  # auto-configuration in this dependency set, so they would be inert.
+
+  # Google sign-in (BFF). The client_id is not secret; the secret is injected
+  # from Secrets Manager on ECS (see the task definition) and set locally for
+  # development. The redirect URI is the app's own callback and must be
+  # registered against the Google client (docs/bff-google-auth.md).
+  #
+  # The placeholder default is deliberate: Spring refuses to build the client
+  # registration from an empty client-id, so an unset env would stop the app
+  # booting at all. With a placeholder it boots and the failure surfaces at
+  # sign-in, where it belongs. Real deployments always set these.
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: ${GOOGLE_CLIENT_ID:not-configured}
+            client-secret: ${GOOGLE_CLIENT_SECRET:not-configured}
+            scope: openid,email,profile
+
+# Who may sign in (#51). Comma-separated, matched case-insensitively against the
+# verified Google email; "*" admits any verified account. Empty admits nobody — a
+# misconfiguration locks people out rather than letting strangers in. The default
+# is "*" (any Google account), a deliberate choice for this environment; set an
+# explicit list to restrict it.
+app:
+  auth:
+    allowed-emails: ${ALLOWED_EMAILS:*}
+
 server:
   # ECS/ALB will target this port; keep it explicit and overridable
   port: ${SERVER_PORT:8080}

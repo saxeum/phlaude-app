@@ -12,8 +12,21 @@ export class ApiError extends Error {
   }
 }
 
-async function call(path, init) {
-  const res = await fetch(path, init)
+// Spring's CookieCsrfTokenRepository sets a JS-readable XSRF-TOKEN cookie; the
+// matching header must be echoed back on state-changing requests, or they 403.
+// A cross-site attacker can neither read the cookie nor set the header.
+const csrfToken = () =>
+  document.cookie
+    .split('; ')
+    .find((c) => c.startsWith('XSRF-TOKEN='))
+    ?.split('=')[1]
+
+async function call(path, init = {}) {
+  const token = csrfToken()
+  const res = await fetch(path, {
+    ...init,
+    headers: { ...init.headers, ...(token ? { 'X-XSRF-TOKEN': token } : {}) },
+  })
   if (res.status === 204) return null
 
   const body = await res.text()
@@ -30,6 +43,27 @@ async function call(path, init) {
   }
 
   return body ? JSON.parse(body) : null
+}
+
+// Session (#54). The backend does the OAuth dance; the app only needs to know who
+// it is and how to leave. Both are full-page navigations, not fetch: sign-in leaves
+// this page entirely, and logout is a POST the backend has to act on.
+export const signInUrl = () => '/oauth2/authorization/google'
+
+// Returns the signed-in user, or null when anonymous (the backend answers 401).
+export async function me() {
+  const res = await fetch('/me')
+  if (res.status === 401) return null
+  if (!res.ok) throw new ApiError(res.status, res.statusText)
+  return res.json()
+}
+
+export async function signOut() {
+  const token = csrfToken()
+  await fetch('/logout', {
+    method: 'POST',
+    headers: token ? { 'X-XSRF-TOKEN': token } : {},
+  })
 }
 
 const json = (customer) => ({

@@ -26,7 +26,10 @@ describe('customers', () => {
     await expect(api.list()).resolves.toEqual([
       { id: 1, name: 'Ada', email: 'ada@example.com' }
     ])
-    expect(fetchMock).toHaveBeenCalledWith('/customers', undefined)
+    const [path, init] = fetchMock.mock.calls[0]
+    expect(path).toBe('/customers')
+    // No XSRF-TOKEN cookie in the test, so no CSRF header is added to the read.
+    expect(init.headers['X-XSRF-TOKEN']).toBeUndefined()
   })
 
   it('posts JSON to create', async () => {
@@ -86,5 +89,29 @@ describe('customers', () => {
       status: 502,
       message: 'Bad Gateway'
     })
+  })
+
+  it('echoes the XSRF-TOKEN cookie as a header on writes', async () => {
+    document.cookie = 'XSRF-TOKEN=abc123'
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(respond(201, '{"id":3,"name":"Lin","email":"lin@example.com"}'))
+
+    await api.create({ name: 'Lin', email: 'lin@example.com' })
+
+    const [, init] = fetchMock.mock.calls[0]
+    expect(init.headers['X-XSRF-TOKEN']).toBe('abc123')
+    document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT'
+  })
+
+  it('sends no CSRF header when the cookie is absent', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(respond(204))
+
+    await api.remove(1)
+
+    const [, init] = fetchMock.mock.calls[0]
+    expect(init.headers['X-XSRF-TOKEN']).toBeUndefined()
   })
 })

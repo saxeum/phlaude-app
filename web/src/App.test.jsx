@@ -8,6 +8,10 @@ vi.mock('./api.js')
 beforeEach(() => {
   vi.resetAllMocks()
   api.list.mockResolvedValue([])
+  // Signed in by default; the signed-out case is covered below.
+  api.me.mockResolvedValue({ email: 'datafabricz@gmail.com', name: 'Data Fabricz' })
+  api.signInUrl.mockReturnValue('/oauth2/authorization/google')
+  api.signOut.mockResolvedValue()
 })
 
 describe('App', () => {
@@ -117,5 +121,30 @@ describe('App', () => {
 
     await waitFor(() => expect(api.remove).toHaveBeenCalledWith(7))
     await screen.findByText('No customers yet.')
+  })
+
+  it('shows sign-in when the session probe is 401', async () => {
+    api.me.mockResolvedValue(null)
+    // api.js is auto-mocked, so build a real Error carrying the status App checks.
+    api.list.mockRejectedValue(Object.assign(new Error('Unauthorized'), { status: 401 }))
+
+    render(<App />)
+
+    await screen.findByText('Sign in to continue.')
+    // getByText throws if absent, so a successful lookup is the assertion.
+    screen.getByText('Sign in with Google')
+    // A 401 is the signed-out state, not an error banner.
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('shows who is signed in and offers sign out', async () => {
+    render(<App />)
+
+    await screen.findByText('No customers yet.')
+    screen.getByText('datafabricz@gmail.com')
+
+    fireEvent.click(screen.getByText('Sign out'))
+    await waitFor(() => expect(api.signOut).toHaveBeenCalled())
+    await screen.findByText('Sign in to continue.')
   })
 })

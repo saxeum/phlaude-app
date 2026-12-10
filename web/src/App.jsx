@@ -7,21 +7,47 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState(null) // null | {} (new) | customer
+  const [user, setUser] = useState(undefined) // undefined = probing, null = signed out
+  const [signedOut, setSignedOut] = useState(false)
 
   const refresh = useCallback(async () => {
     try {
       setCustomers(await api.list())
       setError('')
+      setSignedOut(false)
     } catch (problem) {
-      setError(problem.message)
+      // A 401 means the session ended (or never began): show sign-in, not an error.
+      if (problem.status === 401) {
+        setSignedOut(true)
+        setCustomers([])
+      } else {
+        setError(problem.message)
+      }
     } finally {
       setLoading(false)
     }
   }, [])
 
   useEffect(() => {
+    let active = true
+    // Probe the session first; a 401 here is the normal signed-out case, not an
+    // error, so it must not raise an alert.
+    api
+      .me()
+      .then((who) => active && setUser(who))
+      .catch(() => active && setUser(null))
     refresh()
+    return () => {
+      active = false
+    }
   }, [refresh])
+
+  async function signOut() {
+    await api.signOut()
+    setUser(null)
+    setSignedOut(true)
+    setCustomers([])
+  }
 
   async function save(values) {
     try {
@@ -43,9 +69,29 @@ export default function App() {
     }
   }
 
+  if (signedOut) {
+    return (
+      <main className="signin">
+        <h1>Customers</h1>
+        <p>Sign in to continue.</p>
+        <a className="button" href={api.signInUrl()}>
+          Sign in with Google
+        </a>
+      </main>
+    )
+  }
+
   return (
     <main>
-      <h1>Customers</h1>
+      <header className="bar">
+        <h1>Customers</h1>
+        {user && (
+          <span className="whoami">
+            {user.email}
+            <button onClick={signOut}>Sign out</button>
+          </span>
+        )}
+      </header>
 
       {error && (
         <p className="error" role="alert">
