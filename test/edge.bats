@@ -42,7 +42,7 @@ setup_file() {
 
   export HEADERS_ID
   HEADERS_ID="$(aws cloudfront list-response-headers-policies \
-    --query "ResponseHeadersPolicyList.Items[?ResponseHeadersPolicy.ResponseHeadersPolicyConfig.Name=='${PROJECT}-security'].ResponseHeadersPolicy.Id | [0]" \
+    --query "ResponseHeadersPolicyList.Items[?ResponseHeadersPolicy.ResponseHeadersPolicyConfig.Name=='${PROJECT}-hsts'].ResponseHeadersPolicy.Id | [0]" \
     --output text)"
 }
 

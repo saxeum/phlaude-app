@@ -97,7 +97,7 @@ Work down the path:
 | ALB | `aws elbv2 describe-load-balancers --names phlaude-app-alb` | `active`, `internal` |
 | Targets | `describe-target-health` (step 3) | `healthy` |
 | ALB traffic | CloudWatch `AWS/ApplicationELB` `RequestCount` on `app/phlaude-app-alb/*` | non-zero when you call |
-| ALB SG | `describe-security-groups` for `phlaude-app-alb` | ingress 443 from the VPC CIDR |
+| ALB SG | `describe-security-groups` for `phlaude-app-alb` | ingress 443 from CloudFront's origin-facing prefix list |
 
 `RequestCount = 0` while the edge returns 504 pins the fault to the
 CloudFront -> ALB hop, not the app and not the ALB's routing.
