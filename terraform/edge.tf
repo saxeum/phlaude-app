@@ -41,11 +41,35 @@ resource "aws_acm_certificate" "edge" {
   }
 }
 
+# The app will live on the apex, and a distribution takes one certificate for
+# all its aliases, so this one carries both names. It is a separate resource
+# rather than an edit to `edge`: ACM cannot add a name to an issued certificate,
+# and replacing a certificate the distribution points at is the in-use race this
+# avoids. `edge` stops being referenced when the distribution moves below and is
+# deleted in a later apply.
+resource "aws_acm_certificate" "site" {
+  provider                  = aws.us_east_1
+  domain_name               = var.domain
+  subject_alternative_names = [local.api_fqdn]
+  validation_method         = "DNS"
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
 locals {
   # ACM derives the validation CNAME from the domain, not from the request, so
   # both certificates for api.<domain> are validated by one record — a second
   # one with the same name is rejected by Cloudflare (81053).
   validation = tolist(aws_acm_certificate.origin.domain_validation_options)[0]
+
+  # The same rule means the api name in `site` reuses that record; only the apex
+  # needs a record of its own.
+  site_validation = [
+    for option in aws_acm_certificate.site.domain_validation_options :
+    option if option.domain_name == var.domain
+  ][0]
 }
 
 # ttl = 1 is Cloudflare's "automatic". proxied must be false: this is a DNS
@@ -69,6 +93,27 @@ resource "aws_acm_certificate_validation" "edge" {
   provider                = aws.us_east_1
   certificate_arn         = aws_acm_certificate.edge.arn
   validation_record_fqdns = [cloudflare_dns_record.validation.name]
+}
+
+resource "cloudflare_dns_record" "validation_apex" {
+  zone_id = data.cloudflare_zone.main.zone_id
+  name    = trimsuffix(local.site_validation.resource_record_name, ".")
+  type    = local.site_validation.resource_record_type
+  content = trimsuffix(local.site_validation.resource_record_value, ".")
+  proxied = false
+  ttl     = 1
+  comment = "ACM validation for ${var.domain} (apex certificate)"
+}
+
+resource "aws_acm_certificate_validation" "site" {
+  provider        = aws.us_east_1
+  certificate_arn = aws_acm_certificate.site.arn
+  # api is in the certificate's SANs; its record is the one above, shared with
+  # the certificate this one replaces.
+  validation_record_fqdns = [
+    cloudflare_dns_record.validation_apex.name,
+    cloudflare_dns_record.validation.name,
+  ]
 }
 
 # ---------------------------------------------------------------- VPC origin
@@ -328,7 +373,7 @@ resource "aws_cloudfront_distribution" "main" {
   }
 
   viewer_certificate {
-    acm_certificate_arn      = aws_acm_certificate_validation.edge.certificate_arn
+    acm_certificate_arn      = aws_acm_certificate_validation.site.certificate_arn
     ssl_support_method       = "sni-only"
     minimum_protocol_version = "TLSv1.2_2021"
   }
