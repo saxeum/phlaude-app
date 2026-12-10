@@ -13,7 +13,10 @@ import org.springframework.security.oauth2.core.oidc.user.OidcUser;
  * against the allowlist.
  *
  * <p>The check is on the email Google returned in the verified id_token, not on
- * anything the client sent, so it cannot be spoofed by the caller.
+ * anything the client sent, so it cannot be spoofed by the caller. With the
+ * wildcard ({@code ALLOWED_EMAILS=*}) any account that passes Google's verification
+ * is admitted, but the {@code email_verified} requirement still stands: an account
+ * whose address Google has not vouched for is refused even then.
  */
 public class AllowlistOidcUserService implements OAuth2UserService<OidcUserRequest, OidcUser> {
 

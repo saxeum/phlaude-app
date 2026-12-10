@@ -73,7 +73,7 @@ variable "google_client_id" {
 }
 
 variable "allowed_emails" {
-  description = "Comma-separated addresses permitted to sign in (#51). Empty admits nobody."
+  description = "Comma-separated addresses permitted to sign in (#51); \"*\" admits any verified Google account. Empty admits nobody."
   type        = string
-  default     = ""
+  default     = "*"
 }

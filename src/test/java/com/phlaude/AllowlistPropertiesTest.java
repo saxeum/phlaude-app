@@ -42,4 +42,23 @@ class AllowlistPropertiesTest {
         var props = new AllowlistProperties(List.of("datafabricz@gmail.com"));
         assertThat(props.allows(null)).isFalse();
     }
+
+    @Test
+    void wildcardAdmitsAnyone() {
+        var props = new AllowlistProperties(List.of(AllowlistProperties.ANY));
+        assertThat(props.allows("datafabricz@gmail.com")).isTrue();
+        assertThat(props.allows("someone@else.com")).isTrue();
+    }
+
+    @Test
+    void wildcardAmongEntriesStillAdmitsAnyone() {
+        var props = new AllowlistProperties(List.of("datafabricz@gmail.com", "*"));
+        assertThat(props.allows("stranger@example.com")).isTrue();
+    }
+
+    @Test
+    void wildcardStillRefusesANullEmail() {
+        var props = new AllowlistProperties(List.of("*"));
+        assertThat(props.allows(null)).isFalse();
+    }
 }

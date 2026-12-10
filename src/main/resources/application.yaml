@@ -45,11 +45,13 @@ spring:
             scope: openid,email,profile
 
 # Who may sign in (#51). Comma-separated, matched case-insensitively against the
-# verified Google email. Empty admits nobody — a misconfiguration locks people
-# out rather than letting strangers in.
+# verified Google email; "*" admits any verified account. Empty admits nobody — a
+# misconfiguration locks people out rather than letting strangers in. The default
+# is "*" (any Google account), a deliberate choice for this environment; set an
+# explicit list to restrict it.
 app:
   auth:
-    allowed-emails: ${ALLOWED_EMAILS:}
+    allowed-emails: ${ALLOWED_EMAILS:*}
 
 server:
   # ECS/ALB will target this port; keep it explicit and overridable
