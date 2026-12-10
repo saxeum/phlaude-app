@@ -29,11 +29,13 @@ alarm() { # alarm <query>
   run alarm MetricName
   [ "$output" = "HTTPCode_Target_5XX_Count" ]
 
-  # Dimensioned to the target group, not the whole LB: a bad task, not the edge.
-  run alarm Dimensions[0].Name
-  [ "$output" = "LoadBalancer" ]
-  run alarm Dimensions[1].Name
-  [ "$output" = "TargetGroup" ]
+  # Dimensioned to the load balancer *and* the target group: a bad task, not the
+  # edge. CloudWatch does not promise an order for the dimensions, so assert the
+  # set, not Dimensions[0] vs [1].
+  run alarm Dimensions[*].Name
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"LoadBalancer"* ]]
+  [[ "$output" == *"TargetGroup"* ]]
 }
 
 @test "a breach notifies the incident topic" {
