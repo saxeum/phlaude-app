@@ -1,9 +1,13 @@
 package com.phlaude.security;
 
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest;
+import org.springframework.security.oauth2.client.userinfo.OAuth2UserService;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
@@ -24,15 +28,16 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
  * fetch can react, while a browser navigation falls through to the OAuth2 entry
  * point, which 302s into the Google handshake.
  *
- * <p>Scope of this cut (issue #48, and #52 for the gate): establish the flow, the
- * principal, and a 401 for anonymous API calls. The allowlist (#51) and CSRF (#53)
- * arrive next on their own issues.
+ * <p>The allowlist (#51) admits only configured addresses, and CSRF (#53) protects
+ * the state-changing calls: together they make the cookie safe to rely on.
  */
 @Configuration
+@EnableConfigurationProperties(AllowlistProperties.class)
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain securityFilterChain(HttpSecurity http, AllowlistProperties allowlist)
+            throws Exception {
         http
                 .authorizeHttpRequests(auth -> auth
                         // Health probes are how ECS and the ALB keep the task in
@@ -43,7 +48,12 @@ public class SecurityConfig {
                         .requestMatchers("/login/**", "/oauth2/**", "/error").permitAll()
                         // Everything else — the customer API included — authenticated.
                         .anyRequest().authenticated())
-                .oauth2Login(oauth2 -> oauth2.defaultSuccessUrl("/", true))
+                .oauth2Login(oauth2 -> oauth2
+                        .defaultSuccessUrl("/", true)
+                        // After Google verifies the id_token, admit only the
+                        // configured addresses (#51). A rejected user is sent to
+                        // /login?error, which the SPA can turn into a message.
+                        .userInfoEndpoint(ui -> ui.oidcUserService(allowlistUserService(allowlist))))
                 .exceptionHandling(ex -> ex.defaultAuthenticationEntryPointFor(
                         // /customers is called by fetch(), so answer anonymous with a
                         // status the client can branch on rather than a 302 to Google.
@@ -70,5 +80,10 @@ public class SecurityConfig {
                         }}));
 
         return http.build();
+    }
+
+    @Bean
+    OAuth2UserService<OidcUserRequest, OidcUser> allowlistUserService(AllowlistProperties allowlist) {
+        return new AllowlistOidcUserService(allowlist);
     }
 }

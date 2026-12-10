@@ -44,6 +44,13 @@ spring:
             client-secret: ${GOOGLE_CLIENT_SECRET:not-configured}
             scope: openid,email,profile
 
+# Who may sign in (#51). Comma-separated, matched case-insensitively against the
+# verified Google email. Empty admits nobody — a misconfiguration locks people
+# out rather than letting strangers in.
+app:
+  auth:
+    allowed-emails: ${ALLOWED_EMAILS:}
+
 server:
   # ECS/ALB will target this port; keep it explicit and overridable
   port: ${SERVER_PORT:8080}
