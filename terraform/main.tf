@@ -223,8 +223,27 @@ resource "aws_iam_role_policy_attachment" "execution" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
-# The task definition pulls the DB password from Secrets Manager at launch, so
-# the execution role needs to read exactly that one secret.
+# The Google OAuth client secret for sign-in (BFF). Mirrors the zuchat
+# ~/.config/zuchat/bootstrap-aws-secrets.sh pattern: the value lives outside the
+# repo, in Secrets Manager. Terraform creates the secret with a placeholder and
+# ignores later value changes, so a `terraform apply` never clobbers the real
+# secret put there out of band.
+resource "aws_secretsmanager_secret" "google_oauth" {
+  name        = "${var.project}/google-oauth-client-secret"
+  description = "Google OAuth client secret for the BFF sign-in flow."
+}
+
+resource "aws_secretsmanager_secret_version" "google_oauth_placeholder" {
+  secret_id     = aws_secretsmanager_secret.google_oauth.id
+  secret_string = "REPLACE_VIA_BOOTSTRAP"
+
+  lifecycle {
+    ignore_changes = [secret_string]
+  }
+}
+
+# The task definition pulls the DB password and the Google client secret from
+# Secrets Manager at launch, so the execution role needs to read exactly those.
 resource "aws_iam_role_policy" "execution_secrets" {
   name = "${var.project}-execution-secrets"
   role = aws_iam_role.execution.id
@@ -232,9 +251,12 @@ resource "aws_iam_role_policy" "execution_secrets" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect   = "Allow"
-      Action   = "secretsmanager:GetSecretValue"
-      Resource = aws_db_instance.main.master_user_secret[0].secret_arn
+      Effect = "Allow"
+      Action = "secretsmanager:GetSecretValue"
+      Resource = [
+        aws_db_instance.main.master_user_secret[0].secret_arn,
+        aws_secretsmanager_secret.google_oauth.arn,
+      ]
     }]
   })
 }
@@ -270,12 +292,16 @@ resource "aws_ecs_task_definition" "app" {
       # over the VPC's local route from the tasks.
       { name = "DB_URL", value = "jdbc:mysql://${aws_db_instance.main.address}:3306/${local.db_name}" },
       { name = "DB_USERNAME", value = local.db_username },
+      # Google sign-in (BFF): the client id is public, the secret is not.
+      { name = "GOOGLE_CLIENT_ID", value = var.google_client_id },
+      { name = "ALLOWED_EMAILS", value = var.allowed_emails },
     ]
 
     # The password is injected from Secrets Manager (never in tfstate). The
     # managed secret is JSON; ":password::" selects its password field.
     secrets = [
       { name = "DB_PASSWORD", valueFrom = "${aws_db_instance.main.master_user_secret[0].secret_arn}:password::" },
+      { name = "GOOGLE_CLIENT_SECRET", valueFrom = aws_secretsmanager_secret.google_oauth.arn },
     ]
 
     # ECS-level health check (in addition to the ALB check)

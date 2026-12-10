@@ -69,3 +69,8 @@ output "deploy_events_log_group" {
   description = "Log group ECS deployment events are recorded to (DORA frequency/lead time)."
   value       = aws_cloudwatch_log_group.events.name
 }
+
+output "google_oauth_secret_arn" {
+  description = "Secret holding the Google OAuth client secret. Put the value in with ./scripts/bootstrap-google-secret.sh."
+  value       = aws_secretsmanager_secret.google_oauth.arn
+}

@@ -62,3 +62,18 @@ variable "db_backup_retention_days" {
   type        = number
   default     = 1
 }
+
+variable "google_client_id" {
+  description = <<-EOT
+    Google OAuth client id for sign-in (BFF). Not secret, so it is plain task
+    environment. Reused from the existing zuchat client by default.
+  EOT
+  type        = string
+  default     = "437820789284-v5n17o720mm9tpggdd2cb2q7v4vvqa1o.apps.googleusercontent.com"
+}
+
+variable "allowed_emails" {
+  description = "Comma-separated addresses permitted to sign in (#51). Empty admits nobody."
+  type        = string
+  default     = ""
+}
