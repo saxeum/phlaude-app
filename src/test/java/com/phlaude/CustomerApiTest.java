@@ -1,6 +1,7 @@
 package com.phlaude;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -38,7 +39,7 @@ class CustomerApiTest {
     // The API now requires a session. These tests are about the API logic, so ride
     // as an authenticated caller; anonymous access is asserted in SecurityTest.
     private ResultActions perform(MockHttpServletRequestBuilder request) throws Exception {
-        return mvc.perform(request.with(user("datafabricz@gmail.com")));
+        return mvc.perform(request.with(user("datafabricz@gmail.com")).with(csrf()));
     }
 
     private long create(String name, String email) throws Exception {

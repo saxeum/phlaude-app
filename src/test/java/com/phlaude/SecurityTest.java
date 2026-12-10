@@ -1,5 +1,7 @@
 package com.phlaude;
 
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -39,7 +41,10 @@ class SecurityTest {
 
     @Test
     void anonymousApiWriteIsUnauthorized() throws Exception {
+        // A valid CSRF token, so the request reaches the auth check rather than
+        // being refused at the CSRF filter. The claim under test is the 401.
         mvc.perform(post("/customers")
+                        .with(csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"Anon\",\"email\":\"anon@example.com\"}"))
                 .andExpect(status().isUnauthorized());
@@ -61,5 +66,27 @@ class SecurityTest {
         mvc.perform(get("/oauth2/authorization/google"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrlPattern("https://accounts.google.com/**"));
+    }
+
+    // With the session cookie sent automatically, an authenticated write with no
+    // CSRF token must be refused — that is what stops a cross-site page riding the
+    // cookie. The token travels in a JS-readable cookie echoed as a header.
+    @Test
+    void authenticatedWriteWithoutCsrfTokenIsForbidden() throws Exception {
+        mvc.perform(post("/customers")
+                        .with(user("datafabricz@gmail.com"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"NoToken\",\"email\":\"n@example.com\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void authenticatedWriteWithCsrfTokenIsAccepted() throws Exception {
+        mvc.perform(post("/customers")
+                        .with(user("datafabricz@gmail.com"))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"WithToken\",\"email\":\"w@example.com\"}"))
+                .andExpect(status().isCreated());
     }
 }

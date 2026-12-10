@@ -6,6 +6,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 
 /**
@@ -52,8 +54,20 @@ public class SecurityConfig {
                         .invalidateHttpSession(true)
                         .deleteCookies("JSESSIONID"))
                 .csrf(csrf -> csrf
-                        // #53 turns this on with a token the SPA can echo back.
-                        .disable());
+                        // The session cookie is sent automatically, so state-changing
+                        // requests need a CSRF token. The cookie is JS-readable
+                        // (HttpOnly=false) on purpose: the SPA reads XSRF-TOKEN and
+                        // echoes it in the X-XSRF-TOKEN header, which a cross-site
+                        // attacker cannot read or set. See docs/bff-google-auth.md.
+                        .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                        // By default Spring defers the token and only materialises it
+                        // when something reads it, so a page load sets no XSRF-TOKEN
+                        // cookie and the SPA's first write 403s. A null attribute name
+                        // forces the token to be resolved every request — i.e. the
+                        // cookie is written on first contact.
+                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler() {{
+                            setCsrfRequestAttributeName(null);
+                        }}));
 
         return http.build();
     }

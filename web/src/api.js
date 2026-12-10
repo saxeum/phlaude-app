@@ -12,8 +12,21 @@ export class ApiError extends Error {
   }
 }
 
-async function call(path, init) {
-  const res = await fetch(path, init)
+// Spring's CookieCsrfTokenRepository sets a JS-readable XSRF-TOKEN cookie; the
+// matching header must be echoed back on state-changing requests, or they 403.
+// A cross-site attacker can neither read the cookie nor set the header.
+const csrfToken = () =>
+  document.cookie
+    .split('; ')
+    .find((c) => c.startsWith('XSRF-TOKEN='))
+    ?.split('=')[1]
+
+async function call(path, init = {}) {
+  const token = csrfToken()
+  const res = await fetch(path, {
+    ...init,
+    headers: { ...init.headers, ...(token ? { 'X-XSRF-TOKEN': token } : {}) },
+  })
   if (res.status === 204) return null
 
   const body = await res.text()
