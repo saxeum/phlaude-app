@@ -58,6 +58,14 @@
       <artifactId>spring-boot-starter-oauth2-client</artifactId>
     </dependency>
 
+    <!-- Sessions in the shared MySQL, not in the task's memory: the ALB spreads
+         requests across two tasks, and a session kept per-process would
+         authenticate on one and 401 on the other (#49). -->
+    <dependency>
+      <groupId>org.springframework.session</groupId>
+      <artifactId>spring-session-jdbc</artifactId>
+    </dependency>
+
     <!-- Health/readiness probes for ECS + ALB and metrics -->
     <dependency>
       <groupId>org.springframework.boot</groupId>
