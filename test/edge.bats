@@ -168,6 +168,39 @@ headers() { # headers <query>
   [ "$output" = "404" ]
 }
 
+# Configuration is not delivery: a bucket can accept the config and still
+# receive nothing if its ACL or ownership changes. CloudFront batches logs, so
+# this waits — opt-in, never in CI.
+@test "a request reaches the project log bucket" {
+  [ "${ENABLE_LOGS:-0}" = 1 ] || skip "set ENABLE_LOGS=1 (delivery is batched, can take an hour)"
+
+  [ -n "$LOG_BUCKET" ]
+  [ "$LOG_BUCKET" != "None" ]
+  [[ "$LOG_BUCKET" == *"${PROJECT}-logs-"* ]]
+
+  local bucket="${LOG_BUCKET%%.s3.amazonaws.com}"
+  local marker="edge-log-probe-${RANDOM}-$(date +%s)"
+  local deadline=$(( $(date +%s) + ${LOG_WAIT_SECONDS:-3600} ))
+  local poll="${LOG_POLL_SECONDS:-60}"
+  local found=0 key
+
+  curl -sS -o /dev/null "${BASE}/customers?probe=${marker}" || true
+
+  while [ "$(date +%s)" -lt "$deadline" ]; do
+    key=$(aws s3api list-objects-v2 --bucket "$bucket" --prefix edge/ \
+      --query "sort_by(Contents,&LastModified)[-1].Key" --output text 2>/dev/null || echo None)
+    if [ -n "$key" ] && [ "$key" != "None" ]; then
+      if aws s3 cp "s3://${bucket}/${key}" - 2>/dev/null | gunzip -c 2>/dev/null | grep -qF "$marker"; then
+        found=1
+        break
+      fi
+    fi
+    sleep "$poll"
+  done
+
+  [ "$found" -eq 1 ]
+}
+
 # The rate rule is per IP: this blocks the caller for the rest of the window, so
 # it is opt-in and must never run inside the deploy.
 

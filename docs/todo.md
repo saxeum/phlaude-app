@@ -89,10 +89,11 @@ touches and how to tell it is done.
       `AWSManagedRulesCommonRuleSet`, which can false-positive on legitimate
       JSON.
 
-- [ ] **Access logs are unverified end to end.** `test/edge.bats`
-      asserts that logging is enabled; nothing proves a request becomes an
-      object. Check it once by hand after propagation, then decide whether a
-      sampled CI check is worth the flake.
+- [ ] **Access logs are unproven in this environment.** `test/edge.bats`
+      asserts that logging is enabled, and `ENABLE_LOGS=1` sends a marker and
+      waits for it in an object. That test has not run yet; do it after the edge
+      change lands. It stays out of CI: delivery is batched and can take an
+      hour, which is a flake, not a signal.
 
 ## P3 — test coverage
 
