@@ -63,9 +63,3 @@ variable "db_backup_retention_days" {
   type        = number
   default     = 1
 }
-
-variable "github_repo" {
-  description = "owner/name of the GitHub repository allowed to deploy via OIDC."
-  type        = string
-  default     = "saxeum/phlaude-app"
-}
