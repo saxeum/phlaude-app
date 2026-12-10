@@ -50,10 +50,19 @@ resource "aws_iam_role_policy_attachment" "deploy_ecr" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPowerUser"
 }
 
+# `terraform plan` refreshes every resource the state holds, which means reading
+# VPC, ALB, ECS, RDS, ACM, CloudFront, Secrets Manager, IAM and the prefix-list
+# data source. The read-only managed policy covers all of that and grants no
+# writes, so the role can still only change one thing: the service's revision.
+resource "aws_iam_role_policy_attachment" "deploy_plan_readonly" {
+  role       = aws_iam_role.deploy.name
+  policy_arn = "arn:aws:iam::aws:policy/ReadOnlyAccess"
+}
+
 data "aws_iam_policy_document" "deploy" {
   # deploy.sh reads the repo, cluster, service and region names from the stack
   # outputs, so the workflow init-reads state instead of duplicating them in
-  # ci.yml. Read only: the deploy never plans or applies.
+  # ci.yml. Read only: the deploy plans but never applies.
   statement {
     sid       = "ReadState"
     effect    = "Allow"

@@ -33,9 +33,16 @@ jobs:
         with:
           terraform_version: "1.17.1"
 
-      # Formatting only — no credentials, no plan (state lives in the real account).
       - name: Format
         run: terraform fmt -check -recursive
+
+      # No backend and no credentials: just resolve providers and check the
+      # configuration parses and is internally consistent. Runs on PRs too.
+      - name: Init (no backend)
+        run: terraform init -backend=false -input=false -no-color
+
+      - name: Validate
+        run: terraform validate -no-color
 
   # Deploy only what master built: a merge rolls the service, a PR stops after
   # the checks above. Credentials come from OIDC (no stored keys), and the role
@@ -63,10 +70,24 @@ jobs:
         with:
           terraform_version: "1.17.1"
 
-      # deploy.sh reads the repo, cluster, service and region from stack
-      # outputs, so initialise the backend (read-only) before running it.
-      - name: Read stack outputs
+      # Initialise the backend so outputs (and plan) can read the real state.
+      - name: Init
         run: terraform -chdir=terraform init -input=false -no-color
+
+      # Gate the deploy on the same checks the PR ran, now with the backend up.
+      - name: Format
+        run: terraform -chdir=terraform fmt -check -recursive
+
+      - name: Validate
+        run: terraform -chdir=terraform validate -no-color
+
+      # Plan against the live state to catch drift before rolling the service.
+      # Refreshes existing resources, so it needs read access to them (see
+      # terraform/ci.tf) and the Cloudflare token for the DNS zone data source.
+      - name: Plan
+        run: terraform -chdir=terraform plan -input=false -no-color -lock-timeout=5m
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       # Builds the image from this commit, pushes it to ECR, rolls the service.
       - name: Build, push and roll
