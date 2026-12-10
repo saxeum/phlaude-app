@@ -32,12 +32,17 @@ one bad `terraform apply` corrupts the only copy.
       `image_tag_mutability = "MUTABLE"` with a default `latest`. Set
       `IMMUTABLE` and deploy by git SHA so tags cannot be silently overwritten.
       (`force_delete = true` also lets `destroy` delete the repo with images —
-      revisit before this is anything but a toy.)
+      revisit before this is anything but a scratch environment.)
 - [ ] **Edge protection.** `terraform/edge.tf` has no WAF, no access logging and
       an unrestricted geo policy. Add AWS WAF (rate limit + managed rules) and
       CloudFront access logging.
 - [ ] **Origin validation.** Add an origin secret header (`X-Origin-Verify`) as a
       second line of defense behind the private-ALB assumption.
+- [ ] **ECR token left on disk.** `/tmp/ecr-docker/config.json` holds a base64
+      ECR auth token written by the docker login step (dir mode 700; **the file
+      is actually mode 644, not 600** — fix the writer or chmod 600). Token is
+      valid ~12 h. Clean up with `rm -rf /tmp/ecr-docker` after deploys; verify
+      `deploy.sh` does this (or move the docker config to a per-run `TMPDIR`).
 
 ## P2 — correctness & docs
 
@@ -61,6 +66,4 @@ one bad `terraform apply` corrupts the only copy.
 
 ## Won't do (documented, deliberate)
 
-- No authentication on the API — it is a toy.
-- In-memory `CustomerService` — `desired_count = 2` is a smoke test only;
-  externalize to RDS/DynamoDB before real use.
+- No authentication on the API — deliberate; there is no user model yet.

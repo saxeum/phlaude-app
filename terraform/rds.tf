@@ -36,7 +36,7 @@ resource "aws_db_instance" "main" {
   instance_class = var.db_instance_class
 
   # Single-AZ: a standby in a second AZ doubles the cost, which is not worth it
-  # for a toy. Multi-AZ is a one-word change if this ever matters.
+  # here. Multi-AZ is a one-word change if this ever matters.
   multi_az = false
 
   allocated_storage = 20
@@ -55,8 +55,8 @@ resource "aws_db_instance" "main" {
 
   publicly_accessible = false
 
-  # Toy settings: no final snapshot to leak on destroy, no deletion guard, short
-  # backup window. A real environment flips all three.
+  # Cost-conscious settings: no final snapshot to leak on destroy, no deletion
+  # guard, short backup window. A production environment flips all three.
   skip_final_snapshot     = true
   deletion_protection     = false
   backup_retention_period = var.db_backup_retention_days

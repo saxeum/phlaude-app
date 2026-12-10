@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Customer API
-  description: Toy CRUD API for customers.
+  description: CRUD API for customers.
   version: 1.0.0
 servers:
   - url: /

@@ -13,8 +13,10 @@ Provisions the AWS-side infrastructure for `phlaude-app`:
 - **ACM** certificates and a **CloudFront** distribution serving
   `https://api.<domain>`, with the API's DNS records managed in **Cloudflare**
 
-State is local by default. For a team, configure a **remote backend**
-(S3 + DynamoDB lock) before real use.
+State is **remote**: an S3 backend with native `use_lockfile` locking (no
+DynamoDB table). The bucket is created once by the `terraform/bootstrap/` module
+(versioned, encrypted, public access blocked); `terraform init -migrate-state`
+pushed the live state into it.
 
 ## The TLS chain
 
@@ -108,14 +110,14 @@ TLS handshake failure to the origin, that assumption is why: either add the ALB
 name to the certificate or fall back to `origin_protocol_policy = "http-only"`
 on the VPC origin (still private to the VPC, no public hop).
 
-## Important: this is not stateless yet
+## State is shared
 
 `desired_count = 2` runs two tasks behind the ALB with **no session affinity**.
-The app's `CustomerService` keeps data in memory, so with two tasks a POST may
-hit one task and a following GET another — data will look inconsistent.
-
-This is fine for a deployment smoke test with `desired_count = 1`. Before using
-more than one task, move state to **RDS** (or DynamoDB).
+The app's `CustomerService` is backed by **MySQL on RDS**, so every task reads
+and writes the same rows — a POST that lands on one task is visible to a GET on
+the other. The database lives in the private subnets and is reachable only from
+the service security group; the master password is generated and rotated by
+**Secrets Manager** and never written into tfstate or the task definition.
 
 ## Teardown
 
