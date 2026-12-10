@@ -52,12 +52,30 @@ customers.yaml ──(openapi-generator)──▶ CustomersApi + model DTOs
 Two ways: run the app against a MySQL you start yourself, or let Docker Compose
 bring up both.
 
-**With Docker Compose** (db + app together):
+**With Docker Compose** (db + app together) — use `make up`, not a bare
+`docker compose up`. A plain `up` reuses the existing image, so a schema change
+appears "missing" until you rebuild; `make` always rebuilds from the commit you
+are on and then proves it:
 
 ```sh
-docker compose up --build        # app on :8080, MySQL on :3306
-docker compose up -d db          # just the database, if you'll run the app yourself
+make up            # rebuild + start, then check the app matches HEAD
+make db            # just the database, if you'll run the app yourself
+make logs          # tail the app
+make down          # stop (keeps data); make clean also drops the volume
 ```
+
+`make check-fresh` compares the running container's `GIT_COMMIT` label with HEAD
+and fails if they differ. The `pre-commit` and `pre-push` hooks run it for you
+(a no-op when nothing is running, so a cold clone and CI are unaffected). Enable
+the hooks once per clone:
+
+```sh
+make install-hooks # git config core.hooksPath .githooks
+```
+
+If you drive Compose directly, remember the stack is the `phlaude` project; the
+container is `phlaude-app-1` and the volume is `phlaude_db-data` (both pinned in
+`docker-compose.yml`, so a directory rename cannot strand them).
 
 **With a local/other MySQL** — point the app at it via env (defaults shown):
 

@@ -15,6 +15,12 @@ RUN java -Djarmode=tools -jar phlaude-app-1.0-SNAPSHOT.jar extract --layers --la
 FROM eclipse-temurin:27-jre
 WORKDIR /app
 
+# The commit this image was built from. CI passes the git SHA to both the tag and
+# this label; locally `make up` passes HEAD. Lets a running container be told
+# apart from one built at an older commit.
+ARG GIT_COMMIT=unknown
+LABEL org.opencontainers.image.revision=$GIT_COMMIT
+
 # curl for the ECS container health check; then a non-root user
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl \

@@ -6,6 +6,12 @@
 # The db is the same shape as the RDS/Aurora MySQL instance the ECS tasks will
 # point at, so the local split-brain problem disappears here too: run two app
 # instances against this one database and they agree.
+# Pin the project and volume names. Without `name:`, Compose derives them from
+# the directory (`javafun`), which is not what older checkouts used — that is how
+# a stack can end up running against a volume this compose file does not own.
+#
+name: phlaude
+
 services:
   db:
     image: mysql:8.4
@@ -25,11 +31,18 @@ services:
       retries: 20
 
   app:
-    build: .
+    build:
+      context: .
+      args:
+        # Stamped onto the image so `make check-fresh` can tell a running app
+        # apart from one built at an older commit. The Makefile passes the git SHA.
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
     environment:
       DB_URL: jdbc:mysql://db:3306/phlaude
       DB_USERNAME: phlaude
       DB_PASSWORD: phlaude
+      # Surfaced at /actuator/info; `make check-fresh` compares it to HEAD.
+      GIT_COMMIT: ${GIT_COMMIT:-unknown}
     ports:
       - "8080:8080"
     depends_on:
@@ -38,3 +51,4 @@ services:
 
 volumes:
   db-data:
+    name: phlaude_db-data

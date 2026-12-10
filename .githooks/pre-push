@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Fast guard before a PR exists: the tree compiles (openapi codegen + javac) and
+# the local stack is not stale. The full suite still runs in CI; this catches the
+# cheap, embarrassing failures in seconds. Skip with `git push --no-verify`.
+set -euo pipefail
+
+echo "pre-push: compiling (openapi codegen + javac) ..."
+./mvnw -q -B -DskipTests compile
+
+# One definition of "fresh", shared with the Makefile.
+if ! make --no-print-directory check-fresh; then
+  echo "pre-push: local stack is stale. Rebuild with 'make up', or push with --no-verify." >&2
+  exit 1
+fi
