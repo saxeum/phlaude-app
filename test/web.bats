@@ -40,11 +40,11 @@ behavior() { # behavior <path pattern> <query>
 # ---------------------------------------------------------------- Origins
 
 @test "the web origin is the private bucket" {
-  run config Origins.Items[?Id=='web'].DomainName
+  run config "Origins.Items[?Id=='web'].DomainName"
   [ "$status" -eq 0 ]
   [[ "$output" == "${PROJECT}-web-${ACCOUNT}.s3."* ]]
 
-  run config Origins.Items[?Id=='web'].OriginAccessControlId
+  run config "Origins.Items[?Id=='web'].OriginAccessControlId"
   [ "$status" -eq 0 ]
   [ -n "$output" ]
   [ "$output" != "None" ]
@@ -84,7 +84,7 @@ behavior() { # behavior <path pattern> <query>
 }
 
 @test "the edge function runs on the default behaviour" {
-  run config DefaultCacheBehavior.FunctionAssociations.Items[].FunctionARN
+  run config "DefaultCacheBehavior.FunctionAssociations.Items[].FunctionARN"
   [ "$status" -eq 0 ]
   [[ "$output" == *"${PROJECT}-hide-actuator"* ]]
 }
@@ -164,7 +164,9 @@ behavior() { # behavior <path pattern> <query>
   [ "${ENABLE_LIVE:-0}" = 1 ] || skip "set ENABLE_LIVE=1 (needs propagation)"
 
   run curl -sS -o /dev/null -w '%{http_code}' "$BASE/assets/nope.js"
-  [ "$output" = "404" ]
+  # S3 with OAC answers AccessDenied (403) for an object it does not have; what
+  # matters is that it is not 200 and not the app's index.
+  [ "$output" = "404" ] || [ "$output" = "403" ]
 }
 
 @test "the actuator probes are still hidden" {
