@@ -54,13 +54,16 @@ curl -sS -X DELETE "$BASE/customers/1"
 Expected: `GET /customers` -> `[]` then a list; `POST` -> `201` with the created
 record; `GET`/`PUT` -> `200`; `DELETE` -> `204`; unknown id -> `404`.
 
-Health probes (not exposed publicly through CloudFront's default behavior, but
-present on the task):
+Health probes are not public. A CloudFront function answers every
+`/actuator*` path with 404 at the edge, so the ALB and ECS reach the task
+inside the VPC while the internet cannot:
 
 ```sh
-curl "$BASE/actuator/health/liveness"
-curl "$BASE/actuator/health/readiness"
+curl -s -o /dev/null -w '%{http_code}\n' "$BASE/actuator/health"   # 404
 ```
+
+Section 3 has the probes themselves, and `bats test/edge.bats` runs the whole
+check (with `ENABLE_LIVE=1` once CloudFront has propagated the last change).
 
 ## 3. Check the running service (AWS-side, no public path needed)
 

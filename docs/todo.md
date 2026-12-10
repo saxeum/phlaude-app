@@ -35,15 +35,22 @@ touches and how to tell it is done.
 - **Load + vulnerability test.** `docs/load-and-vuln-test-on-the-public-api.pdf`.
 - **CI actions on Node 24** (PR #8); the old pins targeted Node 20, which GitHub
   now force-migrates.
+- **The edge is filtered and logged.** `terraform/edge.tf` attaches a
+  `CLOUDFRONT`-scope WAF ACL (in `us-east-1`): a rate rule of 100 requests per
+  5 minutes per IP, plus `AWSManagedRulesCommonRuleSet`. CloudFront writes
+  standard logs to `phlaude-app-logs-*` with a 30-day expiry.
+  `bats test/edge.bats` asserts the ACL, the logging and the headers from the
+  control plane, and the deploy job runs it after every apply. Not proven yet:
+  a real burst returning 403 (`--burst`) and a log object appearing — both cost
+  a 5-minute block or propagation time, so they stay manual.
+- **Edge headers.** The response-headers policy is `phlaude-app-security`: HSTS
+  as before, plus `X-Content-Type-Options: nosniff` and
+  `X-Frame-Options: DENY`.
+- **Docs drift.** `edge.tf` said the ALB admits the whole VPC when it admits
+  CloudFront's origin-facing prefix list, and `docs/runbook.md` still gave
+  `$BASE/actuator/...` curls for probes the edge 404s. Both corrected.
 
 ## P1 — infrastructure
-
-- [ ] **Edge protection.** `terraform/edge.tf` has no WAF, no access logging,
-      and `geo_restriction { restriction_type = "none" }`. A load test of
-      820 rps drew not one 429. Add a rate-based WAF rule plus managed rule
-      groups and CloudFront access logging — without the logs, "3 requests
-      returned 5xx during the deploy" is unanswerable. Done when a burst trips a
-      429 and the log records it.
 
 - [ ] **Origin validation.** Add an origin secret header (`X-Origin-Verify`) as a
       second line of defence behind the private-ALB assumption.
@@ -76,19 +83,17 @@ touches and how to tell it is done.
       change still builds, pushes and rolls. Cheap while the suite is 50 s; add
       a filter (or accept it) before the image build grows.
 
-- [ ] **Comment contradiction.** `terraform/edge.tf` says the ALB admits the
-      whole VPC on 443; `terraform/main.tf` admits the CloudFront origin-facing
-      prefix list. Reconcile.
+- [ ] **A 403 explains nothing.** CloudFront logs show a WAF block and the path,
+      not which rule produced it, and the WAF itself has no logging
+      configuration. Add WAF logging (or rely on sampled requests) before tuning
+      `AWSManagedRulesCommonRuleSet`, which can false-positive on legitimate
+      JSON.
 
-- [ ] **Runbook still says the probes are public.** `docs/runbook.md` §2 says
-      the probes are not exposed publicly "through CloudFront's default
-      behavior" and gives `$BASE/actuator/...` curls. The edge function now
-      404s every `/actuator*` path, so those commands cannot work. Say the
-      probes answer only inside the VPC (ALB and ECS) and drop or relocate the
-      curls.
-
-- [ ] **Security headers.** `terraform/edge.tf`'s HSTS policy is still the only
-      header; add `X-Content-Type-Options: nosniff` and a frame policy.
+- [ ] **Access logs are unproven in this environment.** `test/edge.bats`
+      asserts that logging is enabled, and `ENABLE_LOGS=1` sends a marker and
+      waits for it in an object. That test has not run yet; do it after the edge
+      change lands. It stays out of CI: delivery is batched and can take an
+      hour, which is a flake, not a signal.
 
 ## P3 — test coverage
 
@@ -108,3 +113,6 @@ and covers GET, list, PUT, DELETE, 404-on-update, and the 100/101 boundary.
 
 - No authentication on the API — it is a toy. It is also, after the actuator
   block, the only thing between the internet and the RDS.
+- No geo restriction. `geo_restriction` stays `none`: the API has no user model
+  and no jurisdiction, so a country policy would be a decision nobody asked for,
+  and it would not stop the traffic the rate rule exists to stop.
