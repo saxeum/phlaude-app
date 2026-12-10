@@ -2,20 +2,39 @@
 #
 # The four delivery metrics, made observable from resources that already run:
 #
-#   Deployment Frequency  <- DIFF: ECS deployment events (aws_cloudwatch_event_rule.ecs_deploy)
-#   Lead Time for Changes <- commit/PR timestamp joined to the deploy event
+#   Deployment Frequency  <- CI deploy events (phlaude-app/dora "Deployments" metric)
+#   Lead Time for Changes <- deploy event's lead_time_seconds (commit time -> deploy)
 #   Change Failure Rate   <- ALB target 5xx -> SNS (aws_cloudwatch_metric_alarm.alb_5xx)
 #   Time to Restore       <- the OK transition of that same alarm (ok_actions)
 #
-# The numbers are reviewed from aws_cloudwatch_dashboard.dora. The CI side (emitting
-# a dated deploy event carrying the SHA) is issue #22 and lives in the workflow.
+# Deployment Frequency and Lead Time come from what CI emits, not from here: the
+# deploy job writes a dated event (SHA, actor, lead-time anchor) to
+# aws_cloudwatch_log_group.events and a Deployments datapoint to the
+# phlaude-app/dora namespace — the ECS EventBridge rule knows the deployment id,
+# not the commit or the actor (#22). The numbers are reviewed from
+# aws_cloudwatch_dashboard.dora.
 
 # ---------------------------------------------------------------- Incidents
 # One topic is the incident channel: a breach pages here, and the recovery
 # transition of the same alarm publishes here too, which is what dates the
-# restore. Subscribers are added out of band (email/Slack), not by Terraform.
+# restore. Addresses are supplied via alarm_subscriber_emails; the confirmation
+# click stays a human step (see the subscription below).
 resource "aws_sns_topic" "alarms" {
   name = "${var.project}-alarms"
+}
+
+# A breach (and its recovery) only pages someone if a subscriber exists. Terraform
+# owns the subscription; the human owns the click. AWS sends a confirmation link
+# and the subscription sits "pending confirmation" until it is followed, which no
+# tool can do on someone's behalf — so this wires the channel, and the listener is
+# still a person. The list defaults to the project's own address; the same
+# endpoint is set for every address given.
+resource "aws_sns_topic_subscription" "alarms_email" {
+  for_each = toset(var.alarm_subscriber_emails)
+
+  topic_arn = aws_sns_topic.alarms.arn
+  protocol  = "email"
+  endpoint  = each.value
 }
 
 # Change Failure Rate input, and (via ok_actions) the Time to Restore marker.
@@ -48,10 +67,13 @@ resource "aws_cloudwatch_metric_alarm" "alb_5xx" {
 }
 
 # ---------------------------------------------------------------- Deploy events
-# An ECS deployment state change is the deploy outcome: it fires when a rollout
-# starts and when the service reaches STEADY_STATE. Recording it is the
-# Deployment Frequency count and the anchor CI's lead-time figure is measured
-# against, without a second source of truth.
+# Two sources, on purpose. ECS deployment state changes are recorded here by
+# EventBridge: they date the rollout outcome (completed/failed) and are a
+# server-side cross-check that a deploy actually happened. The CI-emitted event
+# (see the workflow's "Record deploy event") is the richer one — commit SHA,
+# actor, lead-time anchor — and it lands in this same log group plus the
+# phlaude-app/dora "Deployments" metric. The EventBridge rule alone cannot supply
+# the SHA, so it is not the frequency count.
 resource "aws_cloudwatch_log_group" "events" {
   name              = "/aws/events/${var.project}-deploys"
   retention_in_days = var.log_retention_days
@@ -111,18 +133,21 @@ resource "aws_cloudwatch_dashboard" "dora" {
         }
       },
       {
-        # Deployment Frequency: task churn is the cheap proxy for "did we ship".
+        # Deployment Frequency: the count of deploy events CI emits (#22) into our
+        # own namespace — a real "how often did we ship", not a task-churn proxy.
+        # Task count sits beside it because a roll shows up as churn there.
         type   = "metric"
         x      = 0
         y      = 2
         width  = 12
         height = 6
         properties = {
-          title  = "Deployment Frequency (running tasks)"
+          title  = "Deployment Frequency (deploys, and running tasks)"
           region = var.region
           view   = "timeSeries"
           metrics = [
-            ["AWS/ECS", "RunningTaskCount", "ClusterName", aws_ecs_cluster.main.name, "ServiceName", aws_ecs_service.app.name, { stat = "Maximum" }],
+            ["phlaude-app/dora", "Deployments", "Service", var.project, "Environment", "production", { stat = "Sum", label = "deploys" }],
+            ["AWS/ECS", "RunningTaskCount", "ClusterName", aws_ecs_cluster.main.name, "ServiceName", aws_ecs_service.app.name, { stat = "Maximum", label = "running tasks" }],
           ]
         }
       },

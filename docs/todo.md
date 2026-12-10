@@ -77,10 +77,14 @@ touches and how to tell it is done.
 
 Model: `docs/DORA.md`. Epic #21.
 
-- [x] **A deploy is an event.** (#22) `terraform/observability.tf` catches ECS
-      deployment state changes (`${project}-ecs-deploy`) into a log group; the
-      event carries the cluster and the outcome, so frequency counts and lead
-      time has an anchor. The SHA and initiator ride in the ECS event detail.
+- [x] **A deploy is an event.** (#22) Two sources. CI's "Record deploy event"
+      step writes a dated record — commit SHA, actor and a lead-time anchor
+      (commit time → deploy) — to the `${project}-deploys` log group and a
+      `Deployments` datapoint in the `phlaude-app/dora` namespace; the dashboard
+      counts that. `terraform/observability.tf` also records ECS deployment state
+      changes (`${project}-ecs-deploy`) as a server-side cross-check of the
+      outcome. The EventBridge rule alone has no SHA, which is why CI owns the
+      frequency count and the lead-time figure.
 
 - [x] **A failure is an event.** (#23) An ALB target-5xx alarm (`${project}-alb-5xx`)
       notifies the `${project}-alarms` SNS topic. Change Failure Rate input.
@@ -96,10 +100,14 @@ Model: `docs/DORA.md`. Epic #21.
       `CustomerApiTest`.
 
 - [x] **Task metrics.** (#27) Container Insights was already `enabled` on
-      `aws_ecs_cluster.main`.
+      `aws_ecs_cluster.main`, so per-task CPU/memory metrics are emitted.
 
-- [ ] **Subscribe a human to the alarm topic.** Out of band: `aws sns subscribe`
-      (email/Slack) to `${project}-alarms`, otherwise a breach pages nobody.
+- [x] **Subscribe a human to the alarm topic.** (#25/#23) Terraform now owns the
+      subscription (`aws_sns_topic_subscription.alarms_email`, from
+      `alarm_subscriber_emails`, default `datafabricz@gmail.com`), so a breach and
+      its recovery page someone instead of publishing to an empty topic. AWS
+      emails a confirmation link the recipient must click; the subscription reads
+      `PendingConfirmation` until then, which is the one step no tool can take.
 
 - [ ] **A metrics endpoint.** Optional: a `/metrics` or deploy-event API (as
       `../cfml`'s `java/Dora.java` has) if the CloudWatch view is not enough.

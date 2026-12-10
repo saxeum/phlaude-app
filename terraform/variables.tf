@@ -77,3 +77,16 @@ variable "allowed_emails" {
   type        = string
   default     = "*"
 }
+
+variable "alarm_subscriber_emails" {
+  description = <<-EOT
+    Email addresses to subscribe to the DORA incident topic: a breach and the
+    recovery transition both publish there. Defaults to the project's own
+    address (the same one the allowlist and zuchat use); override with a list,
+    or [] to wire nobody. AWS sends each recipient a confirmation link and the
+    subscription stays "pending confirmation" until they click it — the one step
+    no tool can do on a human's behalf.
+  EOT
+  type        = list(string)
+  default     = ["datafabricz@gmail.com"]
+}
