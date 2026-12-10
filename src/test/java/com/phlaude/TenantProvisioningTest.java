@@ -16,6 +16,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
+import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -113,5 +114,17 @@ class TenantProvisioningTest {
     void customerReadsForAUserWithNoMembershipAreForbidden() throws Exception {
         mvc.perform(get("/customers").with(Tenants.oidc("prov-nobody2", "nobody2@example.com")))
                 .andExpect(status().isForbidden());
+    }
+
+    // The refusal must carry a message the SPA can read: an empty 403 body left
+    // the client falling back to a blank statusText, so the user saw nothing.
+    @Test
+    void theRefusalExplainsItself() throws Exception {
+        mvc.perform(get("/customers").with(Tenants.oidc("prov-nobody3", "nobody3@example.com")))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.message").value(
+                        "You are not a member of any team yet. "
+                                + "Ask an existing member for an invite."));
     }
 }
