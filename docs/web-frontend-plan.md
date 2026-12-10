@@ -11,12 +11,12 @@ WAF, access logs and a deploy role that applies Terraform.
 
 The API is one behaviour on one distribution. A second distribution for the app
 would mean a second WAF ACL ($5/mo), a second log stream, a second certificate
-and CORS on the API so `app.` can call `api.`. None of that buys anything for a
-single-page toy.
+and CORS on the API. None of that buys anything for a single-page toy, and the
+app belongs on the apex that has no other record today.
 
 Instead the existing distribution grows two aliases and path behaviours:
 
-| Hostnames | `api.phlaude.com`, `app.phlaude.com` (same distribution) |
+| Hostnames | `phlaude.com` (app), `api.phlaude.com` (API) — same distribution |
 | Order | Match | Origin | Cache | Notes |
 | --- | --- | --- | --- | --- |
 | 1 | `/customers`, `/customers/*` | ALB (VPC origin) | CachingDisabled, AllViewer | what exists today |
@@ -26,18 +26,24 @@ Instead the existing distribution grows two aliases and path behaviours:
 Consequences, all wanted:
 
 - The app calls `fetch('/customers')` and gets the API: same origin, no CORS, no
-  second hostname in the app's config.
+  second hostname in the app's config. The apex has no A/AAAA record today, so
+  the app is the first thing there rather than a cutover off another host.
 - One WAF, one bucket of logs, one certificate with two names, one place where
   "what is served" is written down.
 - A web deploy changes no Terraform: sync objects, invalidate `/index.html`.
   An API deploy changes no objects: it moves the image tag. The two do not
   queue behind each other.
 
+Consequence to accept knowingly: behaviours are path-based, not host-based, so
+`phlaude.com/customers` answers the API too. That is not a leak (the API is
+public already), and refusing it would mean a host check in the router function
+— a mechanism for a problem nobody has.
+
 ## Routing rule that must not be broken
 
-**SPA routes must not shadow API paths.** `/customers` and `/customers/*` belong
- to the ALB. So the app's own routes live under a prefix the API does not use,
-or use the hash router:
+**SPA routes must not shadow API paths.** `/customers` and `/customers/*`
+belong to the ALB, so the app's own routes live under a prefix the API does not
+use, or use the hash router:
 
 - `/` - list, `/edit/<id>` - form (recommended), or
 - `/#/edit/<id>` if that prefix ever collides.
@@ -58,13 +64,15 @@ New, in `terraform/` (file suggestion: `web.tf`):
 - A second origin on the existing `aws_cloudfront_distribution.main`, plus the
   ordered cache behaviours above and a cache policy for `assets` (managed
   `CachingOptimized` is enough).
-- `aws_acm_certificate` (us-east-1) gains `app.${var.domain}`: ACM cannot add a
-  name to an existing certificate, so this is a new certificate plus validation
-  record, then the alias moves. Sequence it as its own apply before the alias is
-  switched, or the distribution update references a certificate that is not yet
-  issued.
-- A `cloudflare_dns_record` for `app.${var.domain}` → distribution, proxied
-  false, exactly like `api`.
+- `aws_acm_certificate` (us-east-1) for `[${var.domain}, api.${var.domain}]`: the
+  issued certificate covers `api` only and ACM cannot add a name to it, so this
+  is a new certificate with both names. The distribution takes one certificate
+  for all its aliases, so both names move to the new one; the old certificate is
+  retired after. Sequence it as its own apply before the alias switches, or the
+  distribution update references a certificate that is not yet issued.
+- A `cloudflare_dns_record` for the apex, `phlaude.com` (CNAME, proxied false):
+  Cloudflare flattens a CNAME at the zone apex, so this is the same record shape
+  as `api`. No `www` — nothing asks for it.
 
 Modified: the `hide_actuator` function is replaced by a `web_router` function on
 `viewer-request` attached to the default behaviour:
@@ -141,8 +149,8 @@ from CI after the apply.
 ## Order of work
 
 1. `web/` skeleton + API module + form + list, with Vitest. No infrastructure.
-2. Certificate with the `app.` name, bucket, OAC, behaviours, function; alias
-   switched after the certificate is issued.
+2. Certificate with both names, bucket, OAC, behaviours, function; the aliases
+   switch after the certificate is issued.
 3. Publish step in `deploy`; first real deployment of the app.
 4. bats claims above; then the SPA route prefix decision is checked for real.
 

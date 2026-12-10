@@ -100,7 +100,7 @@ touches and how to tell it is done.
 ## P2 — front end (planned)
 
 Plan: `docs/web-frontend-plan.md`. One CloudFront distribution serves the app on
-`app.<domain>` and the API on `api.<domain>`, so the app calls `/customers`
+the apex `phlaude.com` and the API on `api.phlaude.com`, so the app calls `/customers`
 same-origin and nothing needs CORS. Terraform owns the bucket and behaviours;
 CI owns the objects.
 
@@ -109,7 +109,7 @@ CI owns the objects.
       Redux, no router until there is a second view.
 - [ ] **Host it.** `terraform/web.tf`: private bucket + OAC, `assets/*` cached
       immutable, `index.html` uncached, `web_router` function doing the
-      `/actuator*` 404 and the SPA rewrite, `app.<domain>` alias and DNS. The
+      `/actuator*` 404 and the SPA rewrite, the apex alias and DNS. The
       certificate needs the new name first: ACM cannot extend an issued one.
 - [ ] **Publish it.** In the `deploy` job: `npm ci && npm run build`, sync
       `assets/*` immutable, copy `index.html` with `no-cache`, invalidate
