@@ -84,7 +84,10 @@ Model: `docs/DORA.md`. Epic #21.
       counts that. `terraform/observability.tf` also records ECS deployment state
       changes (`${project}-ecs-deploy`) as a server-side cross-check of the
       outcome. The EventBridge rule alone has no SHA, which is why CI owns the
-      frequency count and the lead-time figure.
+      frequency count and the lead-time figure. `test/dora.bats` asserts both the
+      metric and that a `ci/` log stream carries an event — the shorthand
+      `put-log-events` silently writes nothing when the message is JSON, so a
+      stream existing is not proof the record landed.
 
 - [x] **A failure is an event.** (#23) An ALB target-5xx alarm (`${project}-alb-5xx`)
       notifies the `${project}-alarms` SNS topic. Change Failure Rate input.

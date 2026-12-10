@@ -88,6 +88,33 @@ alarm() { # alarm <query>
   [[ "$output" == *"/aws/events/${PROJECT}-deploys"* ]]
 }
 
+@test "the deploy job's Deployments metric is published" {
+  # The workflow's "Record deploy event" step writes this datapoint; its absence
+  # means the step never reached CloudWatch (or was dropped). It is the
+  # Deployment Frequency source the dashboard reads.
+  run aws cloudwatch list-metrics --namespace "phlaude-app/dora" \
+    --metric-name "Deployments" --region "$REGION" \
+    --query 'Metrics[0].MetricName' --output text
+  [ "$status" -eq 0 ]
+  [ "$output" = "Deployments" ]
+}
+
+@test "at least one CI deploy event is recorded in the log group" {
+  # The stream existing is not enough: put-log-events with the "timestamp=…,
+  # message=…" shorthand silently writes nothing when the message is JSON, which
+  # is exactly the bug that shipped (a stream with zero events). Assert a ci/
+  # stream has an event. Streams list in creation order, and --limit is the max
+  # page, so the first ci/ stream created is within the page.
+  run aws logs describe-log-streams \
+    --log-group-name "/aws/events/${PROJECT}-deploys" --region "$REGION" \
+    --limit 50 \
+    --query 'logStreams[?starts_with(logStreamName, `ci/`) && lastEventTimestamp].logStreamName' \
+    --output text
+  [ "$status" -eq 0 ]
+  [ -n "$output" ]
+  [ "$output" != "None" ]
+}
+
 # ---------------------------------------------------------------- The pane
 
 @test "the DORA dashboard exists" {

@@ -229,16 +229,27 @@ jobs:
           commit_ts="$(git show -s --format=%ct "$sha")"
           lead=$(( ts / 1000 - commit_ts ))
           stream="ci/$(date -u +%Y-%m-%d)/${sha}"
-          msg=$(printf '{"event":"deploy","service":"%s","environment":"production","sha":"%s","actor":"%s","deployed_at":%s,"lead_time_seconds":%s}' \
-                  "phlaude-app" "$sha" "${GITHUB_ACTOR}" "$ts" "$lead")
+
+          # Build the record as JSON and hand put-log-events the *JSON* form. The
+          # `--log-events "timestamp=…,message=…"` shorthand cannot represent a
+          # message that starts with "{": the CLI tries to read it as a structure
+          # and rejects it (ParamValidation), silently producing no event.
+          payload="$(jq -cn \
+            --arg sha "$sha" --arg actor "${GITHUB_ACTOR}" \
+            --argjson ts "$ts" --argjson lead "$lead" \
+            '{event:"deploy", service:"phlaude-app", environment:"production",
+              sha:$sha, actor:$actor, deployed_at:$ts, lead_time_seconds:$lead}')"
+          log_events="$(jq -cn --argjson ts "$ts" --arg message "$payload" \
+            '[{timestamp:$ts, message:$message}]')"
 
           log_group="$(terraform -chdir=terraform output -raw deploy_events_log_group 2>/dev/null)" || true
           if [ -n "${log_group:-}" ]; then
+            # The stream must exist before events go to it. Idempotent: a repeat
+            # already exists error is fine.
             aws logs create-log-stream --log-group-name "$log_group" \
               --log-stream-name "$stream" 2>/dev/null || true
             aws logs put-log-events --log-group-name "$log_group" \
-              --log-stream-name "$stream" \
-              --log-events "timestamp=${ts},message=${msg}" >/dev/null \
+              --log-stream-name "$stream" --log-events "$log_events" >/dev/null \
               || echo "::warning::could not write the deploy event to ${log_group}"
           else
             echo "::warning::no deploy_events_log_group output; skipped the deploy event"
