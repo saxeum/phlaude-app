@@ -65,16 +65,11 @@ headers() { # headers <query>
 
 # ---------------------------------------------------------------- WAF
 
-@test "the edge web ACL exists" {
+@test "the edge web ACL exists and the distribution is attached to it" {
   run waf_acl_arn
   [ "$status" -eq 0 ]
   [ -n "$output" ]
   [ "$output" != "None" ]
-}
-
-@test "the distribution is attached to the edge web ACL" {
-  run waf_acl_arn
-  [ "$status" -eq 0 ]
   [ "$ATTACHED_ACL" = "$output" ]
 }
 
@@ -85,9 +80,11 @@ headers() { # headers <query>
 }
 
 @test "the rate rule blocks rather than counts" {
-  run waf_rule rate-limit Action.Block
+  run aws wafv2 get-web-acl --name "${PROJECT}-edge" --scope CLOUDFRONT \
+    --region "$WAF_REGION" \
+    --query "length(WebACL.Rules[?Name=='rate-limit'].Action.Block)" --output text
   [ "$status" -eq 0 ]
-  [ "$output" != "None" ]
+  [ "$output" = "1" ]
 }
 
 @test "the managed baseline rule group is on and not in count mode" {
@@ -95,9 +92,11 @@ headers() { # headers <query>
   [ "$status" -eq 0 ]
   [ "$output" = "AWSManagedRulesCommonRuleSet" ]
 
-  run waf_rule aws-common OverrideAction
+  run aws wafv2 get-web-acl --name "${PROJECT}-edge" --scope CLOUDFRONT \
+    --region "$WAF_REGION" \
+    --query "length(WebACL.Rules[?Name=='aws-common'].OverrideAction.None)" --output text
   [ "$status" -eq 0 ]
-  [ "$output" != "None" ]
+  [ "$output" = "1" ]
 }
 
 # ---------------------------------------------------------------- Logging
