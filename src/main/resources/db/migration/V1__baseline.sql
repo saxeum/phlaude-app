@@ -1,5 +1,11 @@
--- Schema for the customer table. Applied on startup (spring.sql.init.mode=always),
--- idempotently, so it doubles as the migration for a fresh database.
+-- Baseline migration. This is the schema that existed before Flyway was
+-- introduced: the customer table and the Spring Session tables (#49).
+--
+-- Applied via spring.sql.init before this, idempotently. As a Flyway migration
+-- it is an ordinary versioned one: a fresh database runs it once; an existing
+-- database that already has these tables is baselined at V1 without re-running
+-- (spring.flyway.baseline-on-migrate=true in application.yaml). V2 and later
+-- migrations build the tenant tables on top of this.
 CREATE TABLE IF NOT EXISTS customer (
     id    BIGINT       NOT NULL AUTO_INCREMENT,
     name  VARCHAR(255) NOT NULL,
@@ -11,10 +17,6 @@ CREATE TABLE IF NOT EXISTS customer (
 -- spreads requests across two tasks; a session held per-process would
 -- authenticate on one and 401 on the other — the same per-process-state trap the
 -- customer table already closed. spring-session-jdbc reads and writes these.
---
--- Kept here, not in Spring Session's own schema-mysql.sql, because the app owns
--- its DDL (see the note above) and applies it idempotently at startup. Indexes are
--- declared inline: MySQL has no CREATE INDEX IF NOT EXISTS.
 CREATE TABLE IF NOT EXISTS SPRING_SESSION (
     PRIMARY_ID            CHAR(36) NOT NULL,
     SESSION_ID            CHAR(36) NOT NULL,

@@ -15,14 +15,16 @@ spring:
       # the DB is a hard dependency at boot; fail fast rather than serve with no store
       initialization-fail-timeout: 60000
 
-  # Apply schema.sql on startup. Idempotent (CREATE TABLE IF NOT EXISTS) and the
-  # only DDL the app owns; a real deployment would use Flyway/Liquibase.
-  sql:
-    init:
-      mode: always
+  # Schema is owned by Flyway, not spring.sql.init (#67). Versioned migrations
+  # under db/migration, applied at startup. A fresh database runs V1; an existing
+  # database with the tables but no history is baselined at V1 (baseline-on-migrate),
+  # so an already-deployed environment adopts Flyway without re-running the DDL.
+  flyway:
+    baseline-on-migrate: true
+    baseline-version: 1
 
   # Sessions in the shared MySQL (#49): enabled in SessionConfig via
-  # @EnableJdbcHttpSession, with the tables created by schema.sql. The
+  # @EnableJdbcHttpSession, with the tables created by the V1 baseline migration.
   # spring.session.* properties are not used — Boot 4 has no session
   # auto-configuration in this dependency set, so they would be inert.
 

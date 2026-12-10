@@ -15,7 +15,7 @@ import org.springframework.session.jdbc.config.annotation.web.http.EnableJdbcHtt
  * <p>Enabled explicitly rather than through {@code spring.session.store-type}:
  * Spring Boot 4 carries no session auto-configuration in this dependency set, so
  * the property is inert. {@code @EnableJdbcHttpSession} does not create the tables
- * either — the app owns its DDL, and {@code schema.sql} creates them.
+ * either — the app owns its DDL, and the V1 Flyway baseline creates them.
  */
 @Configuration
 @EnableJdbcHttpSession

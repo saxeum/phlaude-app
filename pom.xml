@@ -42,6 +42,19 @@
       <scope>runtime</scope>
     </dependency>
 
+    <!-- Migrations: schema changes are versioned files under db/migration, not
+         an idempotent schema.sql. V1 baselines the pre-tenancy schema; tenant
+         tables arrive as later migrations. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-flyway</artifactId>
+    </dependency>
+    <!-- Flyway core is database-agnostic; the MySQL dialect lives here. -->
+    <dependency>
+      <groupId>org.flywaydb</groupId>
+      <artifactId>flyway-mysql</artifactId>
+    </dependency>
+
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-validation</artifactId>
