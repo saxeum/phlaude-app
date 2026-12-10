@@ -31,6 +31,21 @@ resource "aws_acm_certificate" "origin" {
   }
 }
 
+# CloudFront presents the viewer's host at the origin, so the ALB's certificate
+# has to cover the apex as well: with only api in it, phlaude.com/customers
+# fails the origin handshake and the edge answers 502. Same two-step as the
+# viewer certificate — new resource, the listener moves, the api-only one is
+# removed in a later apply, because ACM cannot extend an issued certificate.
+resource "aws_acm_certificate" "origin_site" {
+  domain_name               = var.domain
+  subject_alternative_names = [local.api_fqdn]
+  validation_method         = "DNS"
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
 resource "aws_acm_certificate" "edge" {
   provider          = aws.us_east_1
   domain_name       = local.api_fqdn
@@ -87,6 +102,14 @@ resource "cloudflare_dns_record" "validation" {
 resource "aws_acm_certificate_validation" "origin" {
   certificate_arn         = aws_acm_certificate.origin.arn
   validation_record_fqdns = [cloudflare_dns_record.validation.name]
+}
+
+resource "aws_acm_certificate_validation" "origin_site" {
+  certificate_arn = aws_acm_certificate.origin_site.arn
+  validation_record_fqdns = [
+    cloudflare_dns_record.validation_apex.name,
+    cloudflare_dns_record.validation.name,
+  ]
 }
 
 resource "aws_acm_certificate_validation" "edge" {
