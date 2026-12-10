@@ -1,0 +1,65 @@
+package com.phlaude;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.testcontainers.containers.MySQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+
+/**
+ * The auth boundary (BFF): the API requires a session, the health probes never do.
+ * Sign-in itself is the OAuth2 flow, covered by the redirect assertion, not by
+ * reaching Google from a test.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+@Testcontainers
+class SecurityTest {
+
+    @Container
+    @ServiceConnection
+    static MySQLContainer<?> mysql = new MySQLContainer<>("mysql:8.4")
+            .withDatabaseName("phlaude");
+
+    @Autowired
+    MockMvc mvc;
+
+    @Test
+    void anonymousApiReadIsUnauthorized() throws Exception {
+        mvc.perform(get("/customers")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void anonymousApiWriteIsUnauthorized() throws Exception {
+        mvc.perform(post("/customers")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Anon\",\"email\":\"anon@example.com\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    // The ALB and ECS health checks must work without a login, or the task is
+    // taken out of rotation and the service never becomes healthy.
+    @Test
+    void healthProbesArePublic() throws Exception {
+        mvc.perform(get("/actuator/health")).andExpect(status().isOk());
+        mvc.perform(get("/actuator/health/liveness")).andExpect(status().isOk());
+        mvc.perform(get("/actuator/health/readiness")).andExpect(status().isOk());
+    }
+
+    // The sign-in entry point is a 302 to Google's authorization endpoint, built
+    // by Spring. This proves the handshake is wired without reaching Google.
+    @Test
+    void signInEntryPointRedirectsToGoogle() throws Exception {
+        mvc.perform(get("/oauth2/authorization/google"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrlPattern("https://accounts.google.com/**"));
+    }
+}

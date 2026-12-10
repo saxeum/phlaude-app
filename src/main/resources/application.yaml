@@ -21,6 +21,24 @@ spring:
     init:
       mode: always
 
+  # Google sign-in (BFF). The client_id is not secret; the secret is injected
+  # from Secrets Manager on ECS (see the task definition) and set locally for
+  # development. The redirect URI is the app's own callback and must be
+  # registered against the Google client (docs/bff-google-auth.md).
+  #
+  # The placeholder default is deliberate: Spring refuses to build the client
+  # registration from an empty client-id, so an unset env would stop the app
+  # booting at all. With a placeholder it boots and the failure surfaces at
+  # sign-in, where it belongs. Real deployments always set these.
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: ${GOOGLE_CLIENT_ID:not-configured}
+            client-secret: ${GOOGLE_CLIENT_SECRET:not-configured}
+            scope: openid,email,profile
+
 server:
   # ECS/ALB will target this port; keep it explicit and overridable
   port: ${SERVER_PORT:8080}
