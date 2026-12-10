@@ -222,3 +222,12 @@ Config: `.mvn/wrapper/maven-wrapper.properties`.
   POST returns `400` with no hand-written validation code.
 - Test support is modular in Spring Boot 4: `@AutoConfigureMockMvc` now lives in
   `spring-boot-starter-webmvc-test`, not `spring-boot-starter-test`.
+
+## Docs
+
+| File | What it covers |
+| --- | --- |
+| `docs/runbook.md` | Operating the deployed stack: endpoints, probes, common failures. |
+| `docs/todo.md` | The live backlog, by priority. |
+| `docs/DORA.md` | The four delivery metrics and how this stack would produce them (epic #21). |
+| `docs/web-frontend-plan.md` | How the React app is hosted on the existing edge. |
