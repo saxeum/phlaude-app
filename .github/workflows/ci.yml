@@ -6,12 +6,63 @@ on:
   pull_request:
 
 jobs:
+  # A docs-only change should not burn a build, a push and a roll. One job works
+  # out whether anything but prose changed; the jobs below read its output.
+  #
+  # test and terraform stay *present* even when nothing changed, because they are
+  # the branch's required status checks: a job that is skipped reports no check,
+  # and enforce_admins blocks a merge whose required check never reports. So they
+  # still run, but every step in them is guarded, so the check goes green for the
+  # cost of an empty runner.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - id: diff
+        name: Did anything but docs change?
+        env:
+          EVENT: ${{ github.event_name }}
+          # On a PR, the base commit; on a push, the previous tip.
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "pull_request" ]; then
+            base="$PR_BASE"
+          else
+            base="$PUSH_BEFORE"
+          fi
+          # A first push, a force-push or a bad before-SHA has no usable base:
+          # assume code changed, which only costs a normal run.
+          if ! git rev-parse --verify --quiet "${base}^{commit}" >/dev/null; then
+            echo "no usable base (${base}); assuming code changed"
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only "${base}...${GITHUB_SHA}")"
+          printf '%s\n' "$changed"
+          # Anything that is not docs/ or a markdown file counts as code. The
+          # three-dot diff makes a PR compare from its merge base, so unrelated
+          # master movement does not count as a change.
+          if printf '%s\n' "$changed" | grep -qvE '^(docs/|LICENSE$|\.gitignore$|\.dockerignore$)|\.md$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
   test:
+    needs: changes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: needs.changes.outputs.code == 'true'
         with:
           distribution: temurin
           java-version: "27"
@@ -19,9 +70,12 @@ jobs:
 
       # verify = test + package; the openapi codegen runs as part of the build.
       - name: Build and test
+        if: needs.changes.outputs.code == 'true'
         run: ./mvnw -B --no-transfer-progress verify
 
   web:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -45,6 +99,7 @@ jobs:
       - run: npm run build
 
   terraform:
+    needs: changes
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -53,18 +108,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        if: needs.changes.outputs.code == 'true'
         with:
           terraform_version: "1.17.1"
 
       - name: Format
+        if: needs.changes.outputs.code == 'true'
         run: terraform fmt -check -recursive
 
       # No backend and no credentials: just resolve providers and check the
       # configuration parses and is internally consistent. Runs on PRs too.
       - name: Init (no backend)
+        if: needs.changes.outputs.code == 'true'
         run: terraform init -backend=false -input=false -no-color
 
       - name: Validate
+        if: needs.changes.outputs.code == 'true'
         run: terraform validate -no-color
 
   # Deploy only what master built: a merge builds the image and applies the
@@ -72,8 +131,10 @@ jobs:
   # stored keys), and the role trusts only this repository and this branch — see
   # terraform/ci.tf.
   deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    needs: [test, terraform]
+    # Only on master, and only when code changed: a docs-only merge publishes
+    # nothing and rolls nothing.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && needs.changes.outputs.code == 'true'
+    needs: [changes, test, terraform]
     runs-on: ubuntu-latest
     concurrency:
       group: deploy-master
