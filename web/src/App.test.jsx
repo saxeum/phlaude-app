@@ -137,6 +137,53 @@ describe('App', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('explains a signed-in non-member refused with 403', async () => {
+    api.me.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }))
+    api.list.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }))
+
+    render(<App />)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('not a member of any team')
+    // Not an error banner, and the customer table is not shown.
+    expect(screen.queryByText('No customers yet.')).toBeNull()
+  })
+
+  it('explains the login_error redirect from a refused sign-in', async () => {
+    // Both probes stay pending, so nothing async can set the refusal: the only
+    // source of the message is the ?login_error the success handler appended.
+    window.history.pushState({}, '', '/?login_error')
+    try {
+      api.me.mockReturnValue(new Promise(() => {}))
+      api.list.mockReturnValue(new Promise(() => {}))
+
+      render(<App />)
+
+      expect((await screen.findByRole('alert')).textContent).toContain(
+        'not a member of any team'
+      )
+    } finally {
+      window.history.pushState({}, '', '/')
+    }
+  })
+
+  it('shows the server message when a create is refused with 403', async () => {
+    api.create.mockRejectedValue(
+      Object.assign(new Error('You are not a member of any team yet.'), { status: 403 })
+    )
+
+    render(<App />)
+    await screen.findByText('No customers yet.')
+
+    fireEvent.click(screen.getByText('New customer'))
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ada' } })
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@example.com' } })
+    fireEvent.click(screen.getByText('Create'))
+
+    // A write refused for a non-member is explained, not silently dropped.
+    expect((await screen.findByRole('alert')).textContent).toContain('not a member of any team')
+  })
+
   it('shows who is signed in and offers sign out', async () => {
     render(<App />)
 
