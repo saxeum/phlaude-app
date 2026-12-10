@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Who creates a tenant — super admin in-app, or the DB operator</title>
+<style>
+  @page { size: A4; margin: 20mm 18mm 22mm 18mm;
+    @bottom-center { content: counter(page) " / " counter(pages);
+      font-family: "Nimbus Mono PS","Courier New",monospace; font-size: 9pt; color:#666; } }
+  html { font-size: 11.5pt; }
+  body { font-family: "EB Garamond", Garamond, serif; line-height: 1.42;
+         color: #1a1a1a; text-align: justify; hyphens: auto; }
+  h1 { font-size: 21pt; font-weight: 600; margin: 0 0 .2em; line-height:1.15; }
+  h2 { font-size: 15pt; font-weight: 600; margin: 1.1em 0 .35em; border-bottom: 1px solid #ccc;
+       padding-bottom: .12em; }
+  h3 { font-size: 12.5pt; font-weight: 600; margin: .9em 0 .25em; }
+  p, li { margin: .38em 0; }
+  ol, ul { margin: .3em 0 .5em 1.3em; padding: 0; }
+  li { margin: .22em 0; }
+  strong { font-weight: 600; }
+  code, pre, .mono { font-family: "Nimbus Mono PS","Courier New",Courier,monospace; }
+  code { font-size: .82em; background: #f4f4f2; padding: 0 .25em; border-radius: 3px; }
+  pre { font-size: 8.6pt; line-height: 1.34; background: #f7f7f4; border: 1px solid #e2e2dc;
+        border-radius: 5px; padding: .7em .9em; white-space: pre; text-align: left; }
+  table { border-collapse: collapse; width: 100%; margin: .7em 0; font-size: 10pt; }
+  th, td { border: 1px solid #d5d5cd; padding: .32em .5em; text-align: left; vertical-align: top; }
+  th { background: #eef0ee; font-weight: 600; }
+  td code, th code { font-size: .85em; }
+  h2:first-of-type { margin-top: .4em; }
+  .lead { font-size: 11.5pt; }
+  .note { font-size: 10pt; color:#444; }
+  .verdict { background:#eef0ee; border:1px solid #d5d5cd; border-radius:6px;
+             padding:.7em .9em; margin:.8em 0; }
+</style></head>
+<body>
+
+<h1>Who creates a tenant?<br><span style="font-size:15pt;font-weight:400;">super admin in the app, or the operator at the MySQL prompt</span></h1>
+
+<p class="lead">Short version: <strong>the two options share the same substrate — an <code>insert</code> of a tenant row and its first membership. The plan should start with the operator doing that <code>insert</code> by hand, behind one <code>TenantService.create(name, adminEmails)</code> method, and add an in-app super admin later if onboarding volume or an audit requirement appears.</strong> The reason is not effort; it is that "whoever can write MySQL" is a strictly larger privilege than "create tenants and nominate admins", and a person with a psql prompt already has the power. Wrapping it in the app adds a guard, a log line and least privilege — but only when someone needs it. The one thing not to do is the operator path <em>without</em> the single <code>create()</code> seam, because then the in-app version is a rewrite.</p>
+
+<h2>Where the question comes from</h2>
+<p>The plan in <code>docs/multi-tenancy-plan.md</code> has provisioning mint a <em>personal tenant</em> for any allowlisted email at first sign-in. The bailiff proposal replaces that with an explicit onboarding: someone creates a tenant, nominates its first admin or admins, and those admins invite users and further admins. That kills the personal-tenant auto-create either way — <strong>membership becomes the only gate</strong>, not the allowlist. The open question is only <em>who</em> performs the creation and the nomination, and with what power.</p>
+
+<h2>The two options</h2>
+
+<h3>A — an in-app super admin</h3>
+<p>A configured address (for example <code>datafabricz@gmail.com</code>) is a superuser. It calls <code>POST /tenants {name, admins:[emails]}</code>; the app creates the tenant and nominates each nominated address as an <code>owner</code> (membership if they exist, pending invite if not). Tenant admins then invite users and further admins through the existing endpoints — no further super-admin involvement.</p>
+
+<h3>B — the database operator is the superuser</h3>
+<p>Keep the app exactly as planned. Tenant creation and first-admin nomination are <code>insert</code> statements run by whoever holds write access to MySQL — the same person who applies the Flyway migration. After the seed rows exist, invites and roles are entirely app-driven. There is no super-user concept in the code.</p>
+
+<pre>both options:   insert tenant (id, name)  +  insert tenant_member (tenant_id, user_id|invite, 'owner')
+               ─────────────────────────────────────────────────────────────────────────────────
+option A wraps that insert in:   requireSuperAdmin(user) ─► TenantService.create(name, adminEmails)
+option B leaves it as:            a SQL recipe in the runbook, run by a human at the prompt</pre>
+
+<h2>Comparison</h2>
+<table>
+<tr><th>Dimension</th><th>A — super admin in-app</th><th>B — DB operator</th></tr>
+<tr><td>New code</td><td><code>POST /tenants</code> + <code>requireSuperAdmin</code> + superuser config + tests; ~150–250 lines</td><td>near zero; one runbook recipe</td></tr>
+<tr><td>Bootstrap</td><td>a config/env email; trivial to set, trivial to change</td><td>"seed by hand" — needs a documented, exact SQL recipe</td></tr>
+<tr><td>Power of the privileged principal</td><td><strong>create tenants and nominate admins only</strong> — cannot read or alter customer rows</td><td><strong>full database</strong>: read every tenant's customers, change anything</td></tr>
+<tr><td>Least privilege</td><td>yes — the super admin is not a data reader</td><td>no — the ability to create a tenant implies the ability to see all data</td></tr>
+<tr><td>Blast radius if the identity leaks</td><td>at most one tenancy boundary crossed, on purpose, audited</td><td>the whole database</td></tr>
+<tr><td>Who <em>can</em> create a tenant</td><td>exactly the configured address (or a short list)</td><td>anyone holding prod MySQL credentials — an unbounded, informal set</td></tr>
+<tr><td>Auditability</td><td>tenant creation is an application event: logged, CSRF-protected, rate-limitable</td><td>none — a psql session leaves no application trail</td></tr>
+<tr><td>Onboarding flow</td><td>a UI or API call the operator can make without prod DB access</td><td>requires an engineer with database access for every new tenant</td></tr>
+<tr><td>Applies to current code</td><td>adds a privilege tier above <code>owner</code>, plus its own bootstrap and recovery questions</td><td>nothing to add; reuses the "who applies the migration" role</td></tr>
+<tr><td>Reversible</td><td>removing a tier later is small</td><td>adding A later is small <em>only if</em> <code>create()</code> already exists as one method</td></tr>
+</table>
+
+<h2>The decisive points</h2>
+<ol>
+<li><strong>They are the same operation.</strong> Tenant creation is <code>insert tenant; insert memberships</code>. B is that insert done by hand; A is a guarded API over it. Factored as <code>TenantService.create(name, adminEmails)</code>, going from B to A is a thin endpoint plus a check — about half a day, not a redesign.</li>
+<li><strong>B's superuser is strictly more dangerous.</strong> "Whoever can write MySQL" is not one action and not one person; it is read-all plus write-all. A super admin can create a tenant but cannot read a customer. If the database is already held by two engineers under change control, the gap is small. If it is not, B quietly ships a god-account with no guard at all.</li>
+<li><strong>B is unauditable and unguarded.</strong> No CSRF, no rate limit, no log line, no 403 path. A gets all of those from the BFF the app already has.</li>
+<li><strong>Both remove open signup.</strong> This is a change to <em>both</em> designs and to issue&nbsp;#72, not a tiebreaker: once membership is the gate, the allowlist must stop minting personal tenants. Provisioning admits nominees and invitees only.</li>
+<li><strong>Scale and audit flip the choice.</strong> A handful of tenants with engineers on hand: B is honest and cheap. A non-engineer onboards a tenant, or you must answer "who created this tenant and when": A earns its code.</li>
+<li><strong>A forces questions B does not.</strong> Is the super admin env-config or a database flag? What if the address changes or leaves? Can a super admin read customer data (it must not)? Can it appoint another super admin? B defers every one of these to the human at the prompt.</li>
+</ol>
+
+<div class="verdict">
+<h3 style="margin-top:0;">Recommendation</h3>
+<p><strong>Start with B, structured for A.</strong> Keep the plan; drop the personal-tenant auto-create so membership is the only gate; document the seed as a runbook recipe:</p>
+<pre>-- create a tenancy and nominate its first owner(s)
+INSERT INTO tenant (name) VALUES ('Acme');
+SET @t = LAST_INSERT_ID();
+INSERT INTO app_user (oidc_subject, email) ...   -- or a tenant_invite row if they have not signed in
+INSERT INTO tenant_member (tenant_id, user_id, role) VALUES (@t, @u, 'owner');</pre>
+<p>Factor those statements as <code>TenantService.create(name, adminEmails)</code> so there is one code path. Add A — <code>POST /tenants</code> behind <code>requireSuperAdmin</code> — when onboarding volume or an audit requirement appears, over code that already exists. This avoids a new privilege tier now without foreclosing it.</p>
+</div>
+
+<h2>What the chosen shape implies for the plan</h2>
+<ul>
+<li>Provisioning no longer creates a tenant at sign-in. A user with no membership and no pending invite is denied — the same path as "outside the allowlist" today.</li>
+<li>The first tenant admin is nominated at creation, so a tenant is never ownerless. "Refuse removing the last owner" already in the plan keeps it that way.</li>
+<li>Admin contacts change; add a "resend/replace an invite" affordance, or the operator re-seeds a membership if a nominated admin never signs in.</li>
+<li>If A is adopted, the super-admin address is configuration, never a row that can be edited through the tenant APIs — a super admin must not be able to promote itself via the endpoints it guards.</li>
+</ul>
+
+<p class="note">Reference: <code>docs/multi-tenancy-plan.md</code>; issues #67–#81 on <span class="mono">saxeum/phlaude-app</span>. Current code: <code>AllowlistOidcUserService</code>, <code>AllowlistProperties</code>, <code>application.yaml</code> (<code>ALLOWED_EMAILS</code>).</p>
+
+</body></html>
