@@ -51,6 +51,12 @@ touches and how to tell it is done.
 - **Docs drift.** `edge.tf` said the ALB admits the whole VPC when it admits
   CloudFront's origin-facing prefix list, and `docs/runbook.md` still gave
   `$BASE/actuator/...` curls for probes the edge 404s. Both corrected.
+- **Docs-only changes skip the pipeline.** A `changes` job in `ci.yml` reports
+  whether anything but `docs/`, markdown or the ignore files moved. `web` and
+  `deploy` skip outright; `test` and `terraform` stay present (they are the
+  branch's required checks, and a skipped required check blocks a merge under
+  `enforce_admins`) but run none of their steps. An ambiguous diff — a first or
+  force push, no usable base — assumes code changed, which is the safe default.
 
 ## P1 — infrastructure
 
@@ -114,10 +120,6 @@ dashboard from the control plane; the deploy job runs it after every apply.
       throughput plateaus near 820 rps on ~5% CPU. Not a bug — a documented
       ceiling. Raise `maximumPoolSize` (`application.yaml`) or scale tasks
       before load matters.
-
-- [ ] **Every merge rebuilds.** `deploy` has no path filter, so a docs-only
-      change still builds, pushes and rolls. Cheap while the suite is 50 s; add
-      a filter (or accept it) before the image build grows.
 
 - [ ] **A 403 explains nothing.** CloudFront logs show a WAF block and the path,
       not which rule produced it, and the WAF itself has no logging
