@@ -1,7 +1,7 @@
 # phlaude-app
 
-A toy Spring Boot REST API for a single **Customer** entity, generated from an
-OpenAPI spec (spec-first / API-first).
+A small Spring Boot REST API for a single **Customer** entity, generated from
+an OpenAPI spec (spec-first / API-first).
 
 - **Group / package:** `com.phlaude`
 - **Artifact:** `phlaude-app`
@@ -148,14 +148,28 @@ health-checks **liveness**.
 
 ### Infrastructure
 
-`terraform/` provisions ECR, VPC, ALB (internal), ECS cluster + Fargate service,
-a Route 53 zone, and a CloudFront distribution that terminates TLS for the API
-at `https://api.phlaude.com`. See `terraform/README.md`. Quick version:
+`terraform/` provisions ECR, a VPC (public subnets for the tasks, private for the
+DB), an internal ALB, an ECS cluster + Fargate service, an **RDS MySQL** instance
+whose master password lives in **Secrets Manager**, and a CloudFront distribution
+that terminates TLS for the API at `https://api.phlaude.com`. DNS is managed in
+**Cloudflare** (registrar lock prevents a nameserver move to Route 53). See
+`terraform/README.md`. Quick version:
 
 ```sh
 cd terraform
 terraform init && terraform apply
 ./deploy.sh latest        # build, push to ECR, roll the service
+```
+
+### Reaching the database
+
+RDS lives in the private subnets and admits only the service security group. Two
+helpers stand up a throwaway EC2 jumphost in that VPC, carry the service SG, and
+port-forward 3306 over SSM Session Manager (cleaning up on exit):
+
+```sh
+./scripts/mysql-prompt.sh        # interactive MySQL prompt on RDS
+./scripts/connect-rds.sh         # same, but hands you the connection details
 ```
 
 ## Editor / IDE setup (Zed, VS Code, Eclipse)

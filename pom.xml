@@ -17,7 +17,7 @@
   <packaging>jar</packaging>
 
   <name>phlaude-javafun</name>
-  <description>Spring Boot toy API for customers, generated from an OpenAPI spec</description>
+  <description>Spring Boot Customer API, generated from an OpenAPI spec</description>
 
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
