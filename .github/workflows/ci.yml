@@ -104,8 +104,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       # The tests, not a report: bats asks AWS what the edge is configured to do,
-      # and goes red when a piece disappears.
+      # and goes red when a piece disappears. npx rather than a global install:
+      # the runner user cannot write /usr/local, and EACCES failed this step on
+      # the first run.
       - name: Edge checks
-        run: |
-          npm install -g bats@1
-          bats test/edge.bats
+        run: npx --yes bats@1 test/edge.bats

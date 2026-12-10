@@ -34,6 +34,10 @@ setup_file() {
   ATTACHED_ACL="$(aws cloudfront get-distribution-config --id "$DIST" \
     --query 'DistributionConfig.WebACLId' --output text)"
 
+  export WAF_ID
+  WAF_ID="$(aws wafv2 list-web-acls --scope CLOUDFRONT --region "$WAF_REGION" \
+    --query "WebACLs[?Name=='${PROJECT}-edge'].Id | [0]" --output text)"
+
   export LOG_ENABLED LOG_BUCKET
   LOG_ENABLED="$(aws cloudfront get-distribution-config --id "$DIST" \
     --query 'DistributionConfig.Logging.Enabled' --output text)"
@@ -52,8 +56,8 @@ waf_acl_arn() {
 }
 
 waf_rule() { # waf_rule <rule> <query>
-  aws wafv2 get-web-acl --name "${PROJECT}-edge" --scope CLOUDFRONT \
-    --region "$WAF_REGION" \
+  aws wafv2 get-web-acl --id "$WAF_ID" --name "${PROJECT}-edge" \
+    --scope CLOUDFRONT --region "$WAF_REGION" \
     --query "WebACL.Rules[?Name=='$1'].$2 | [0]" --output text
 }
 
@@ -80,7 +84,7 @@ headers() { # headers <query>
 }
 
 @test "the rate rule blocks rather than counts" {
-  run aws wafv2 get-web-acl --name "${PROJECT}-edge" --scope CLOUDFRONT \
+  run aws wafv2 get-web-acl --id "$WAF_ID" --name "${PROJECT}-edge" --scope CLOUDFRONT \
     --region "$WAF_REGION" \
     --query "length(WebACL.Rules[?Name=='rate-limit'].Action.Block)" --output text
   [ "$status" -eq 0 ]
@@ -92,7 +96,7 @@ headers() { # headers <query>
   [ "$status" -eq 0 ]
   [ "$output" = "AWSManagedRulesCommonRuleSet" ]
 
-  run aws wafv2 get-web-acl --name "${PROJECT}-edge" --scope CLOUDFRONT \
+  run aws wafv2 get-web-acl --id "$WAF_ID" --name "${PROJECT}-edge" --scope CLOUDFRONT \
     --region "$WAF_REGION" \
     --query "length(WebACL.Rules[?Name=='aws-common'].OverrideAction.None)" --output text
   [ "$status" -eq 0 ]
