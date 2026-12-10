@@ -67,6 +67,30 @@ touches and how to tell it is done.
       `apply` there proposes creating a bucket that already holds live state.
       Re-import it before changing anything, or the item becomes an outage.
 
+## P1 — DORA (delivery metrics)
+
+Model: `docs/DORA.md`. Epic #21. None of this exists yet: the repo has one log
+group and nothing that produces Deployment Frequency, Lead Time, Change Failure
+Rate or Time to Restore.
+
+- [ ] **A deploy is an event.** (#22) The `deploy` job emits a dated record naming
+      the commit SHA and an initiator, so frequency counts and lead time is
+      computable against the PR timestamps.
+
+- [ ] **A failure is an event.** (#23) An ALB target-5xx alarm to an SNS topic is
+      the Change Failure Rate input.
+
+- [ ] **Recovery is an event.** (#24) The alarm's `ok_actions` is the Time to
+      Restore clock's end.
+
+- [ ] **One pane.** (#25) A CloudWatch dashboard shows deploys, 5xx, latency and
+      recovery together.
+
+- [ ] **Attribution.** (#26) A request-id header on every response, carried into
+      the logs, so a failure joins to the request that caused it.
+
+- [ ] **Task metrics.** (#27) Container Insights on the ECS cluster.
+
 ## P2 — correctness, load and docs
 
 - [ ] **No pagination.** `GET /customers` returns every row: 66 KB at 1 105
