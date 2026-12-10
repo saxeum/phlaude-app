@@ -85,6 +85,8 @@ whatever else Cloudflare holds — this stack adds only those two records.
 | `task_cpu` | `512` | 0.5 vCPU |
 | `task_memory` | `1024` | JVM heap = `MaxRAMPercentage` (75%) of this |
 | `desired_count` | `2` | >1 requires externalized state (see below) |
+| `allowed_emails` | `datafabricz@gmail.com` | who may sign in (#51); `*` admits anyone, empty nobody |
+| `legacy_tenant_owner_email` | `datafabricz@gmail.com` | verified address that claims the Legacy tenant (id=1) at first sign-in; remove once claimed |
 
 ## Things that are deliberately not done
 

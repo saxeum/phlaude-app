@@ -73,9 +73,29 @@ variable "google_client_id" {
 }
 
 variable "allowed_emails" {
-  description = "Comma-separated addresses permitted to sign in (#51); \"*\" admits any verified Google account. Empty admits nobody."
+  description = <<-EOT
+    Comma-separated addresses permitted to sign in (#51); "*" admits any
+    verified Google account. Empty admits nobody. This is the coarse outer gate
+    over who may hold a membership (#72): it no longer mints a tenant, so it
+    should be narrowed to the people who actually have one. Defaults to the
+    legacy owner, so a fresh apply is not left wide open while tenant 1 is
+    claimed.
+  EOT
   type        = string
-  default     = "*"
+  default     = "datafabricz@gmail.com"
+}
+
+variable "legacy_tenant_owner_email" {
+  description = <<-EOT
+    Verified Google address that takes ownership of the pre-existing data in the
+    Legacy tenant (id=1) at first sign-in (V2 migration). The migration cannot
+    invent an owner, so without this the old rows are orphaned and unreadable.
+    Provisioning attaches this address to tenant 1 as 'owner' the first time it
+    signs in and is on the allowlist; remove the setting once the membership
+    exists. Empty (default) leaves tenant 1 unowned.
+  EOT
+  type        = string
+  default     = "datafabricz@gmail.com"
 }
 
 variable "alarm_subscriber_emails" {
