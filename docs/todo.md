@@ -11,11 +11,19 @@ touches and how to tell it is done.
   from that state; the working tree no longer holds a live `terraform.tfstate`.
 - **Deploy through CI, not a laptop.** A push to `master` runs the `deploy` job
   in `.github/workflows/ci.yml`: `configure-aws-credentials` assumes
-  `phlaude-app-deploy` through OIDC, then `deploy.sh` builds, pushes and rolls.
-  `terraform/ci.tf` trusts only this repository, only `refs/heads/master`. Its
-  first version matched `repo:owner/name:ref:…`, which GitHub no longer issues
-  for this repository, so every assume returned AccessDenied; PR #9 put the
-  ID-qualified subject in the policy.
+  `phlaude-app-deploy` through OIDC, `deploy.sh` builds and pushes the commit's
+  image, and `terraform apply` applies the saved plan. The pipeline is the only
+  writer, except IAM: `PowerUserAccess` (everything but `iam:*`) plus
+  `iam:PassRole` on the execution role, so editing the two roles the stack owns
+  is still a human apply. `terraform/ci.tf` trusts only this repository, only
+  `refs/heads/master`. Its first version matched `repo:owner/name:ref:…`, which
+  GitHub no longer issues for this repository, so every assume returned
+  AccessDenied; PR #9 put the ID-qualified subject in the policy.
+- **Immutable image tags.** `terraform/main.tf` sets
+  `image_tag_mutability = "IMMUTABLE"`; `image_tag` is required and CI passes
+  the git SHA, so a task definition revision always names the build it runs.
+  `deploy.sh` no longer touches ECS — its `us-east-1` fallback is gone with the
+  rest of the old roll logic.
 - **Actuator was reachable from the internet.** `GET /actuator/health` answered
   200 publicly. Closed at the edge (PR #5) by a CloudFront function on
   `viewer-request`: every `/actuator*` path returns 404. The probes still serve
@@ -29,14 +37,6 @@ touches and how to tell it is done.
   now force-migrates.
 
 ## P1 — infrastructure
-
-- [ ] **Mutable `latest` is the deploy path now.** `terraform/main.tf:16` keeps
-      `image_tag_mutability = "MUTABLE"`, the task definition pins
-      `${var.image_tag}` (default `latest`), and `ci.yml` runs `deploy.sh` with
-      no argument. So every merge overwrites `:latest` and no task definition
-      revision records which image it runs. Set `IMMUTABLE`, pass
-      `${{ github.sha }}` to `deploy.sh`, and revisit `force_delete = true`.
-      Done when two merges leave two tags and the task definition names one.
 
 - [ ] **Edge protection.** `terraform/edge.tf` has no WAF, no access logging,
       and `geo_restriction { restriction_type = "none" }`. A load test of
@@ -72,10 +72,9 @@ touches and how to tell it is done.
       ceiling. Raise `maximumPoolSize` (`application.yaml`) or scale tasks
       before load matters.
 
-- [ ] **`deploy.sh` region fallback.** `terraform/deploy.sh` falls back to
-      `us-east-1` when `terraform output -raw region` fails, silently logging in
-      to the wrong ECR. It runs in CI now, where the failure is a red job — fail
-      loudly instead of guessing.
+- [ ] **Every merge rebuilds.** `deploy` has no path filter, so a docs-only
+      change still builds, pushes and rolls. Cheap while the suite is 50 s; add
+      a filter (or accept it) before the image build grows.
 
 - [ ] **Comment contradiction.** `terraform/edge.tf` says the ALB admits the
       whole VPC on 443; `terraform/main.tf` admits the CloudFront origin-facing

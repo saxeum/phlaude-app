@@ -61,15 +61,14 @@ cd terraform
 terraform init
 
 export CLOUDFLARE_API_TOKEN=...   # Zone:Read + DNS:Edit on the zone
-terraform apply                   # one apply: certs validate, then CloudFront
+# Build and push this commit's image, then apply that exact tag. The tag is the
+# commit, not `latest`: the repository is immutable, so a task definition
+# revision always names the build it runs.
+./deploy.sh "$(git rev-parse HEAD)"
+terraform apply -var image_tag="$(git rev-parse HEAD)"
 
-# build and push an image (uses the repo URL from the output)
-REPO=$(terraform output -raw ecr_repository_url)
-aws ecr get-login-password --region ap-southeast-2 | \
-  docker login --username AWS --password-stdin "${REPO%%/*}"
-docker build -t "$REPO:latest" ..
-docker push "$REPO:latest"
-./deploy.sh latest
+# After the first deploy, a merge to master does both: CI builds the SHA image
+# and applies with that tag.
 ```
 
 `terraform output -raw api_url` is the endpoint. The zone keeps answering with
@@ -82,7 +81,7 @@ whatever else Cloudflare holds — this stack adds only those two records.
 | `region` | `ap-southeast-2` | everything except the viewer certificate |
 | `domain` | `phlaude.com` | the API is served from `api.<domain>` |
 | `project` | `phlaude-app` | name prefix |
-| `image_tag` | `latest` | set by CI to the git SHA |
+| `image_tag` | — (required) | the git SHA to deploy; CI sets it per merge |
 | `task_cpu` | `512` | 0.5 vCPU |
 | `task_memory` | `1024` | JVM heap = `MaxRAMPercentage` (75%) of this |
 | `desired_count` | `2` | >1 requires externalized state (see below) |

@@ -17,9 +17,8 @@ variable "domain" {
 }
 
 variable "image_tag" {
-  description = "Container image tag to deploy (set by CI to the git SHA)."
+  description = "Tag of the image to deploy: the git SHA CI built. Required, because the repository is immutable and there is no `latest` to fall back on."
   type        = string
-  default     = "latest"
 }
 
 variable "container_port" {

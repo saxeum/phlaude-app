@@ -157,9 +157,13 @@ that terminates TLS for the API at `https://api.phlaude.com`. DNS is managed in
 
 ```sh
 cd terraform
-terraform init && terraform apply
-./deploy.sh latest        # build, push to ECR, roll the service
+terraform init
+./deploy.sh "$(git rev-parse HEAD)"                       # build and push
+terraform apply -var image_tag="$(git rev-parse HEAD)"    # deploy that tag
 ```
+
+After the first deploy, merging to `master` does both: CI builds the SHA image
+and applies with that tag.
 
 ### Reaching the database
 

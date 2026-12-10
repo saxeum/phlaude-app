@@ -11,9 +11,12 @@ locals {
 }
 
 # ---------------------------------------------------------------- ECR
+# Immutable, because the deploy is a git SHA: a tag means one image forever,
+# so a task definition revision always says which build it ran. The lifecycle
+# policy below keeps the ten most recent.
 resource "aws_ecr_repository" "app" {
   name                 = var.project
-  image_tag_mutability = "MUTABLE"
+  image_tag_mutability = "IMMUTABLE"
 
   image_scanning_configuration {
     scan_on_push = true
