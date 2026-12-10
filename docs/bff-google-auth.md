@@ -21,16 +21,37 @@ three places.
 
 The BFF moves all of it server-side:
 
-- The **token never reaches the browser**. The browser gets one `HttpOnly`
-  cookie, which JavaScript cannot read, sent automatically on every request.
+- **No token in the browser.** The browser gets one `HttpOnly` cookie, which
+  JavaScript cannot read, sent automatically on every request.
 - The **client secret never leaves the server**. The SPA only ever sees a redirect.
 - The **API and the UI share one identity**, because they are one origin: the
   session cookie authenticates `/customers` exactly as it gates the page.
 - **Logout is a server action** — delete the session — not "forget the token in JS".
-  A stolen token cannot outlive the session because the browser never had one.
 
 The cost is a session store and CSRF protection. Both are small and both are the
 standard price; the alternative is defending a bearer token in a browser.
+
+### What this does and does not protect against
+
+Be honest about it: a stateless protocol needs **some** credential in the browser
+on every request, and that is still true here. The BFF changes *what* the
+credential is and *what a leak costs*, it does not remove the credential.
+
+| | Bearer token (SPA) | BFF session cookie |
+| --- | --- | --- |
+| What the browser holds | the access **token** | an opaque **session id** |
+| Readable by JavaScript | **yes** | **no** (`HttpOnly`) |
+| Usable by JavaScript | yes | **yes** — cookies attach automatically |
+| Portable off the machine | **yes** — paste the string anywhere | no — bound to the browser |
+| Revocable server-side | hard (stateless JWT) | **yes** — delete the session |
+| Lifetime | until token/refresh expiry | until the server ends the session |
+
+So the real wins are: **XSS cannot steal the credential** (a script cannot read an
+`HttpOnly` cookie, so it cannot exfiltrate it to another machine), and **the server
+can revoke it**. What it does *not* do: **XSS can still act through the session** —
+a script on the page can call the API and the cookie rides along. XSS is still a
+serious bug, and output-encoding still matters. That is also why CSRF protection is
+part of the design rather than an afterthought.
 
 ## The flow
 
