@@ -110,6 +110,10 @@ components:
         name:
           type: string
           minLength: 1
+          maxLength: 100
         email:
           type: string
           format: email
+          # 320 is the column width; without a bound here the request reaches
+          # the database and a long one comes back as a 500 instead of a 400.
+          maxLength: 320

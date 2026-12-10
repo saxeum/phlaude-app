@@ -115,6 +115,32 @@ resource "aws_cloudfront_response_headers_policy" "hsts" {
   }
 }
 
+# The probes under /actuator are for ECS and the ALB, which call the task from
+# inside the VPC; the edge is the only path from the internet, so the block
+# belongs here. Blocking at the app instead would break both health checks.
+resource "aws_cloudfront_function" "hide_actuator" {
+  name    = "${var.project}-hide-actuator"
+  runtime = "cloudfront-js-2.0"
+  comment = "404 /actuator* at the edge"
+  publish = true
+
+  code = <<-EOT
+    function handler(event) {
+      // collapse // and /./ so the prefix check cannot be stepped around
+      var uri = event.request.uri.toLowerCase().replace(/\/{2,}/g, '/').replace(/\/+\.(?=\/|$)/g, '');
+      if (uri === '/actuator' || uri.indexOf('/actuator/') === 0) {
+        return {
+          statusCode: 404,
+          statusDescription: 'Not Found',
+          headers: { 'content-type': { value: 'application/json' } },
+          body: '{"status":404,"error":"Not Found"}'
+        };
+      }
+      return event.request;
+    }
+  EOT
+}
+
 resource "aws_cloudfront_distribution" "main" {
   enabled         = true
   is_ipv6_enabled = true
@@ -142,6 +168,11 @@ resource "aws_cloudfront_distribution" "main" {
     cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
     origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer.id
     response_headers_policy_id = aws_cloudfront_response_headers_policy.hsts.id
+
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.hide_actuator.arn
+    }
   }
 
   restrictions {
