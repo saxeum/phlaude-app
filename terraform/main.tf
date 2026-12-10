@@ -323,8 +323,4 @@ resource "aws_ecs_service" "app" {
 
   # let the ALB target group settle before waiting for stability
   depends_on = [aws_lb_listener.https]
-
-  lifecycle {
-    ignore_changes = [task_definition] # CI updates the image/task def out-of-band
-  }
 }
