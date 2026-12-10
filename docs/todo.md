@@ -1,69 +1,111 @@
 # TODO
 
-Findings from the regression test + security review (2026-12-10), ordered by
-priority. Each item names the file it touches.
+State as of 2026-12-10, after deploys moved into CI. Each item names the file it
+touches and how to tell it is done.
 
-## P0 — remote Terraform state (in progress)
+## Done
 
-Local, unlocked state is the biggest operational risk: no locking, no versioning,
-one bad `terraform apply` corrupts the only copy.
+- **Remote Terraform state.** `terraform/bootstrap/` created the versioned,
+  encrypted S3 bucket, `terraform/versions.tf` points its backend at it, and
+  native `use_lockfile` locking needs no DynamoDB table. The stack was applied
+  from that state; the working tree no longer holds a live `terraform.tfstate`.
+- **Deploy through CI, not a laptop.** A push to `master` runs the `deploy` job
+  in `.github/workflows/ci.yml`: `configure-aws-credentials` assumes
+  `phlaude-app-deploy` through OIDC, then `deploy.sh` builds, pushes and rolls.
+  `terraform/ci.tf` trusts only this repository, only `refs/heads/master`. Its
+  first version matched `repo:owner/name:ref:…`, which GitHub no longer issues
+  for this repository, so every assume returned AccessDenied; PR #9 put the
+  ID-qualified subject in the policy.
+- **Actuator was reachable from the internet.** `GET /actuator/health` answered
+  200 publicly. Closed at the edge (PR #5) by a CloudFront function on
+  `viewer-request`: every `/actuator*` path returns 404. The probes still serve
+  ECS and the ALB from inside the VPC.
+- **`name` over the column width was a 500.** The spec now bounds `name` at 100
+  and `email` at 320 (`customers.yaml`), so validation answers 400 before MySQL
+  sees the row. Live: 100 chars → 201, 101 → 400, 64 KB → 400.
+- **Regression suite.** 8 tests, including the 100/101 boundary.
+- **Load + vulnerability test.** `docs/load-and-vuln-test-on-the-public-api.pdf`.
+- **CI actions on Node 24** (PR #8); the old pins targeted Node 20, which GitHub
+  now force-migrates.
 
-- [x] Add `terraform/bootstrap/` — an S3 bucket for state (versioned, encrypted,
-      public access blocked) plus `use_lockfile` native locking (Terraform >=1.10,
-      no DynamoDB table needed).
-- [x] Add a `backend "s3"` block to `terraform/versions.tf`.
-- [x] `terraform apply` the bootstrap module to create the bucket (`phlaude-app-tfstate-619071335809`).
-- [x] `terraform init -migrate-state` in `terraform/`. The on-disk state was
-      pre-edge and stale (the post-edge state lived in a deleted worktree), so
-      the stack was torn down and re-applied from scratch; state now lives in S3
-      (36 entries) and the local `terraform.tfstate` is no longer read.
-- [x] Fresh `terraform apply` re-created the whole stack (31 resources); edge
-      smoke test passes (`POST /customers` -> 201 through CloudFront).
-- [ ] Add `terraform/bootstrap/terraform.tfstate` handling — the bootstrap module
-      keeps its own small local state in the repo working tree (gitignored).
+## P1 — infrastructure
 
-## P1 — infrastructure hardening
+- [ ] **Mutable `latest` is the deploy path now.** `terraform/main.tf:16` keeps
+      `image_tag_mutability = "MUTABLE"`, the task definition pins
+      `${var.image_tag}` (default `latest`), and `ci.yml` runs `deploy.sh` with
+      no argument. So every merge overwrites `:latest` and no task definition
+      revision records which image it runs. Set `IMMUTABLE`, pass
+      `${{ github.sha }}` to `deploy.sh`, and revisit `force_delete = true`.
+      Done when two merges leave two tags and the task definition names one.
+
+- [ ] **Edge protection.** `terraform/edge.tf` has no WAF, no access logging,
+      and `geo_restriction { restriction_type = "none" }`. A load test of
+      820 rps drew not one 429. Add a rate-based WAF rule plus managed rule
+      groups and CloudFront access logging — without the logs, "3 requests
+      returned 5xx during the deploy" is unanswerable. Done when a burst trips a
+      429 and the log records it.
+
+- [ ] **Origin validation.** Add an origin secret header (`X-Origin-Verify`) as a
+      second line of defence behind the private-ALB assumption.
 
 - [ ] **Tasks in public subnets.** `terraform/main.tf` runs the ECS service in
       the public subnets with `assign_public_ip = true`. Move to the private
       subnets and pay for NAT (~$32/mo) or add ECR/S3/CloudWatch Logs VPC
-      endpoints. Closes the egress-pivot / future-SG-slip exposure.
-- [ ] **Mutable image tags.** `terraform/main.tf` sets
-      `image_tag_mutability = "MUTABLE"` with a default `latest`. Set
-      `IMMUTABLE` and deploy by git SHA so tags cannot be silently overwritten.
-      (`force_delete = true` also lets `destroy` delete the repo with images —
-      revisit before this is anything but a scratch environment.)
-- [ ] **Edge protection.** `terraform/edge.tf` has no WAF, no access logging and
-      an unrestricted geo policy. Add AWS WAF (rate limit + managed rules) and
-      CloudFront access logging.
-- [ ] **Origin validation.** Add an origin secret header (`X-Origin-Verify`) as a
-      second line of defense behind the private-ALB assumption.
-- [ ] **ECR token left on disk.** `/tmp/ecr-docker/config.json` holds a base64
-      ECR auth token written by the docker login step (dir mode 700; **the file
-      is actually mode 644, not 600** — fix the writer or chmod 600). Token is
-      valid ~12 h. Clean up with `rm -rf /tmp/ecr-docker` after deploys; verify
-      `deploy.sh` does this (or move the docker config to a per-run `TMPDIR`).
+      endpoints. Closes the egress-pivot and future-SG-slip exposure.
 
-## P2 — correctness & docs
+- [ ] **Bootstrap state is gone.** `terraform/bootstrap/` holds only
+      `.terraform.lock.hcl`: the bucket exists but nothing manages it. The next
+      `apply` there proposes creating a bucket that already holds live state.
+      Re-import it before changing anything, or the item becomes an outage.
+
+## P2 — correctness, load and docs
+
+- [ ] **No pagination.** `GET /customers` returns every row: 66 KB at 1 105
+      rows, 53 ms. Fine for a toy, but the response grows without bound. Add
+      `limit` and an after-id cursor to `customers.yaml` before this holds real
+      data.
+
+- [ ] **Connection pool is the load knee.** HikariCP's default 10 per task puts
+      RDS `DatabaseConnections` at 21/21 from 50 concurrent readers up; latency
+      then grows ~linearly (p99 217 ms at c=50, 693 ms at c=200) while
+      throughput plateaus near 820 rps on ~5% CPU. Not a bug — a documented
+      ceiling. Raise `maximumPoolSize` (`application.yaml`) or scale tasks
+      before load matters.
 
 - [ ] **`deploy.sh` region fallback.** `terraform/deploy.sh` falls back to
       `us-east-1` when `terraform output -raw region` fails, silently logging in
-      to the wrong ECR. Fail loudly instead.
+      to the wrong ECR. It runs in CI now, where the failure is a red job — fail
+      loudly instead of guessing.
+
 - [ ] **Comment contradiction.** `terraform/edge.tf` says the ALB admits the
-      whole VPC; `terraform/main.tf` actually admits the CloudFront origin-facing
+      whole VPC on 443; `terraform/main.tf` admits the CloudFront origin-facing
       prefix list. Reconcile.
-- [ ] **Security headers.** `terraform/edge.tf` HSTS policy is the only header;
-      add `X-Content-Type-Options: nosniff` and a frame policy.
+
+- [ ] **Runbook still says the probes are public.** `docs/runbook.md` §2 says
+      the probes are not exposed publicly "through CloudFront's default
+      behavior" and gives `$BASE/actuator/...` curls. The edge function now
+      404s every `/actuator*` path, so those commands cannot work. Say the
+      probes answer only inside the VPC (ALB and ECS) and drop or relocate the
+      curls.
+
+- [ ] **Security headers.** `terraform/edge.tf`'s HSTS policy is still the only
+      header; add `X-Content-Type-Options: nosniff` and a frame policy.
 
 ## P3 — test coverage
 
-- [ ] `src/test/java/com/phlaude/CustomerApiTest.java` only covers list-after-
-      create, invalid POST, and one 404. Add PUT, DELETE, 404-on-update/delete,
-      blank name, invalid email on PUT, empty list.
-- [ ] Reset the in-memory store between tests so ordering is not load-bearing
-      (`createThenFetchCustomer` asserts `$[0]`, which only holds with one writer).
-- [ ] Smoke-test the actuator liveness/readiness probes the ALB and ECS depend on.
+- [ ] **PUT is unvalidated in tests.** `rejectsInvalidInput` posts only. A blank
+      name or a malformed email on `PUT /customers/{id}` is not exercised.
+      Done when both answer 400.
+
+- [ ] **Probe smoke test.** The ALB and ECS depend on
+      `/actuator/health/{liveness,readiness}` returning 200, and the edge hides
+      them, so nothing end-to-end covers the path they use. Exercise them
+      against a running task.
+
+The regression suite lives in `src/test/java/com/phlaude/CustomerApiTest.java`
+and covers GET, list, PUT, DELETE, 404-on-update, and the 100/101 boundary.
 
 ## Won't do (documented, deliberate)
 
-- No authentication on the API — deliberate; there is no user model yet.
+- No authentication on the API — it is a toy. It is also, after the actuator
+  block, the only thing between the internet and the RDS.
