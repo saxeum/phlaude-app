@@ -53,7 +53,14 @@ spring:
 # explicit list to restrict it.
 app:
   auth:
+    # A coarse outer gate: who may hold a membership at all. It no longer mints
+    # tenants — a membership comes from an invite or the operator seed.
     allowed-emails: ${ALLOWED_EMAILS:*}
+  tenancy:
+    # The verified address that owns the pre-existing data in the Legacy tenant
+    # (id=1) at first sign-in. The V2 migration cannot invent an owner. Unset
+    # (default) leaves the legacy tenant unowned.
+    legacy-tenant-owner-email: ${LEGACY_TENANT_OWNER_EMAIL:}
 
 server:
   # ECS/ALB will target this port; keep it explicit and overridable
