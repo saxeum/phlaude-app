@@ -97,6 +97,31 @@ touches and how to tell it is done.
       change lands. It stays out of CI: delivery is batched and can take an
       hour, which is a flake, not a signal.
 
+## P2 — front end (planned)
+
+Plan: `docs/web-frontend-plan.md`. One CloudFront distribution serves the app on
+`app.<domain>` and the API on `api.<domain>`, so the app calls `/customers`
+same-origin and nothing needs CORS. Terraform owns the bucket and behaviours;
+CI owns the objects.
+
+- [ ] **Build the app.** `web/` (Vite + React): list, form, delete; one `api.js`
+      with the four calls; validation matching the spec's 100/320 bounds. No
+      Redux, no router until there is a second view.
+- [ ] **Host it.** `terraform/web.tf`: private bucket + OAC, `assets/*` cached
+      immutable, `index.html` uncached, `web_router` function doing the
+      `/actuator*` 404 and the SPA rewrite, `app.<domain>` alias and DNS. The
+      certificate needs the new name first: ACM cannot extend an issued one.
+- [ ] **Publish it.** In the `deploy` job: `npm ci && npm run build`, sync
+      `assets/*` immutable, copy `index.html` with `no-cache`, invalidate
+      `/index.html`. No `--delete`: an edge still holding the old index would
+      ask for an asset the sync just removed.
+- [ ] **Test it.** Vitest + RTL for the API module and the form's boundaries;
+      bats for `/` (`no-cache`, HTML), a deep link (200, same index), a hashed
+      asset (`immutable`), `/customers` still JSON, `/actuator` still 404, and
+      a missing asset 404 rather than the SPA.
+- [ ] **Keep SPA routes off API paths.** `/customers*` belongs to the ALB, so the
+      app's routes are `/` and `/edit/<id>`, never `/customers/<id>`.
+
 ## P3 — test coverage
 
 - [ ] **PUT is unvalidated in tests.** `rejectsInvalidInput` posts only. A blank
