@@ -295,6 +295,9 @@ resource "aws_ecs_task_definition" "app" {
       # Google sign-in (BFF): the client id is public, the secret is not.
       { name = "GOOGLE_CLIENT_ID", value = var.google_client_id },
       { name = "ALLOWED_EMAILS", value = var.allowed_emails },
+      # Claims the pre-existing rows in the Legacy tenant at first sign-in. Not
+      # secret; see docs/multi-tenancy-plan.md. Remove once tenant 1 has an owner.
+      { name = "LEGACY_TENANT_OWNER_EMAIL", value = var.legacy_tenant_owner_email },
       # The commit this task runs, surfaced at /actuator/info. Matches the image
       # tag by construction (CI passes the git SHA to both), so a running task
       # can be told apart from a stale one.
