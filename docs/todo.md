@@ -104,23 +104,28 @@ the apex `phlaude.com` and the API on `api.phlaude.com`, so the app calls `/cust
 same-origin and nothing needs CORS. Terraform owns the bucket and behaviours;
 CI owns the objects.
 
-- [ ] **Build the app.** `web/` (Vite + React): list, form, delete; one `api.js`
-      with the four calls; validation matching the spec's 100/320 bounds. No
-      Redux, no router until there is a second view.
-- [ ] **Host it.** `terraform/web.tf`: private bucket + OAC, `assets/*` cached
-      immutable, `index.html` uncached, `web_router` function doing the
-      `/actuator*` 404 and the SPA rewrite, the apex alias and DNS. The
-      certificate needs the new name first: ACM cannot extend an issued one.
-- [ ] **Publish it.** In the `deploy` job: `npm ci && npm run build`, sync
-      `assets/*` immutable, copy `index.html` with `no-cache`, invalidate
-      `/index.html`. No `--delete`: an edge still holding the old index would
-      ask for an asset the sync just removed.
-- [ ] **Test it.** Vitest + RTL for the API module and the form's boundaries;
-      bats for `/` (`no-cache`, HTML), a deep link (200, same index), a hashed
-      asset (`immutable`), `/customers` still JSON, `/actuator` still 404, and
-      a missing asset 404 rather than the SPA.
-- [ ] **Keep SPA routes off API paths.** `/customers*` belongs to the ALB, so the
-      app's routes are `/` and `/edit/<id>`, never `/customers/<id>`.
+- [x] **Build the app.** `web/` (Vite + React): list, form, delete; one `api.js`
+      with the five calls; validation matching the spec's 100/320 bounds. No
+      Redux, no router — the form is a panel, not a URL yet.
+- [x] **Host it.** `terraform/web.tf`: private bucket + OAC bucket policy scoped
+      to the distribution, `/assets/*` cached immutable, `index.html` uncached,
+      `hide_actuator` doing the `/actuator*` 404 and the SPA rewrite, apex alias
+      and Cloudflare CNAME. `phlaude.com` is served by CloudFront; `/customers*`
+      still goes to the ALB.
+- [x] **Publish it.** The `deploy` job builds `web/`, syncs `assets/*` immutable,
+      copies `index.html` with `no-cache`, invalidates `/index.html`. No
+      `--delete`: an edge still holding the old index would ask for an asset the
+      sync removed.
+- [x] **Test it.** Vitest + RTL for the API client and the form's boundaries;
+      `test/web.bats` asserts the origin, the four behaviours, the function, the
+      alias, the private bucket and the policy scope, and behind `ENABLE_LIVE`
+      the viewer side: index `no-cache`, a deep link, an immutable asset,
+      `/customers` still JSON, a missing asset 404, `/actuator` 404. The
+      viewer checks have not run yet; do them after propagation.
+- [ ] **Client-side routes must avoid API paths.** The app has no router today.
+      When it gets one: `/customers*` belongs to the ALB, so pages are `/` and
+      `/edit/<id>`, never `/customers/<id>`. The deep-link bats check is there
+      for the day that changes.
 
 ## P3 — test coverage
 
