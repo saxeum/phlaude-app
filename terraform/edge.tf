@@ -103,8 +103,12 @@ data "aws_cloudfront_origin_request_policy" "all_viewer" {
   name = "Managed-AllViewer"
 }
 
-resource "aws_cloudfront_response_headers_policy" "security" {
-  name = "${var.project}-security"
+resource "aws_cloudfront_response_headers_policy" "hsts" {
+  # The name is from when this carried HSTS only. It stays: CloudFront refuses
+  # to delete a policy a distribution still points at, so renaming this is a
+  # replacement that cannot complete until the policy is disassociated by hand.
+  # The object is updated in place instead, which is what the apply can do.
+  name = "${var.project}-hsts"
 
   security_headers_config {
     strict_transport_security {
@@ -306,7 +310,7 @@ resource "aws_cloudfront_distribution" "main" {
 
     cache_policy_id            = data.aws_cloudfront_cache_policy.disabled.id
     origin_request_policy_id   = data.aws_cloudfront_origin_request_policy.all_viewer.id
-    response_headers_policy_id = aws_cloudfront_response_headers_policy.security.id
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.hsts.id
 
     function_association {
       event_type   = "viewer-request"

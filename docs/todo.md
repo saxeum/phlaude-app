@@ -43,9 +43,11 @@ touches and how to tell it is done.
   control plane, and the deploy job runs it after every apply. Not proven yet:
   a real burst returning 403 (`--burst`) and a log object appearing — both cost
   a 5-minute block or propagation time, so they stay manual.
-- **Edge headers.** The response-headers policy is `phlaude-app-security`: HSTS
-  as before, plus `X-Content-Type-Options: nosniff` and
-  `X-Frame-Options: DENY`.
+- **Edge headers.** The response-headers policy keeps the name
+  `phlaude-app-hsts` and gains `X-Content-Type-Options: nosniff` and
+  `X-Frame-Options: DENY` beside HSTS. The name stays because renaming a policy
+  in use is a replacement, and CloudFront refuses to delete the one the
+  distribution points at.
 - **Docs drift.** `edge.tf` said the ALB admits the whole VPC when it admits
   CloudFront's origin-facing prefix list, and `docs/runbook.md` still gave
   `$BASE/actuator/...` curls for probes the edge 404s. Both corrected.
