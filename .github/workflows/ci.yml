@@ -212,6 +212,46 @@ jobs:
             --cache-control "no-cache" --content-type text/html
           aws cloudfront create-invalidation --distribution-id "$DIST" --paths /index.html
 
+      # Record the deploy as a dated event (#22): the commit SHA, who did it and a
+      # lead-time anchor (commit time -> now). Deployment Frequency counts these;
+      # Lead Time for Changes is the anchor minus the commit time. This is what the
+      # ECS EventBridge rule cannot supply — it knows the deployment id and the
+      # cluster, but not the commit or the actor.
+      #
+      # Best-effort by design: the rollout already succeeded, so a logging or
+      # metrics hiccup must not fail the deploy. No `set -e`; each command is
+      # guarded and the script still exits 0.
+      - name: Record deploy event
+        run: |
+          set -uo pipefail
+          sha="${GITHUB_SHA}"
+          ts="$(date -u +%s%3N)"
+          commit_ts="$(git show -s --format=%ct "$sha")"
+          lead=$(( ts / 1000 - commit_ts ))
+          stream="ci/$(date -u +%Y-%m-%d)/${sha}"
+          msg=$(printf '{"event":"deploy","service":"%s","environment":"production","sha":"%s","actor":"%s","deployed_at":%s,"lead_time_seconds":%s}' \
+                  "phlaude-app" "$sha" "${GITHUB_ACTOR}" "$ts" "$lead")
+
+          log_group="$(terraform -chdir=terraform output -raw deploy_events_log_group 2>/dev/null)" || true
+          if [ -n "${log_group:-}" ]; then
+            aws logs create-log-stream --log-group-name "$log_group" \
+              --log-stream-name "$stream" 2>/dev/null || true
+            aws logs put-log-events --log-group-name "$log_group" \
+              --log-stream-name "$stream" \
+              --log-events "timestamp=${ts},message=${msg}" >/dev/null \
+              || echo "::warning::could not write the deploy event to ${log_group}"
+          else
+            echo "::warning::no deploy_events_log_group output; skipped the deploy event"
+          fi
+
+          # Deployment Frequency: one datapoint per deploy, in a namespace of our
+          # own so the dashboard reads a count, not a proxy like task churn.
+          aws cloudwatch put-metric-data \
+            --namespace "phlaude-app/dora" --metric-name "Deployments" \
+            --dimensions "Service=phlaude-app,Environment=production" \
+            --value 1 --unit Count \
+            || echo "::warning::could not record the Deployments metric"
+
       # The tests, not a report: bats asks AWS what the edge is configured to do,
       # and goes red when a piece disappears. npx rather than a global install:
       # the runner user cannot write /usr/local, and EACCES failed this step on

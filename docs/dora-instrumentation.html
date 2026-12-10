@@ -38,7 +38,7 @@
 <p>DORA — DevOps Research and Assessment, <em>not</em> the EU resilience act — is the annual State of DevOps research and its four delivery metrics:</p>
 <table>
 <tr><th>#</th><th>Metric</th><th>Question</th><th>Source in this stack</th></tr>
-<tr><td>1</td><td><strong>Deployment Frequency</strong></td><td>how often we ship</td><td>ECS deployment state changes</td></tr>
+<tr><td>1</td><td><strong>Deployment Frequency</strong></td><td>how often we ship</td><td>CI deploy events (dated)</td></tr>
 <tr><td>2</td><td><strong>Lead Time for Changes</strong></td><td>commit &rarr; running in prod</td><td>deploy event &times; the commit SHA</td></tr>
 <tr><td>3</td><td><strong>Change Failure Rate</strong></td><td>% of deploys that fail</td><td>ALB target 5xx</td></tr>
 <tr><td>4</td><td><strong>Time to Restore</strong></td><td>detect &rarr; recover</td><td>the alarm's recovery transition</td></tr>
@@ -58,7 +58,8 @@
 <h2>What each resource produces</h2>
 <table>
 <tr><th>Resource</th><th>Metric</th><th>Why this shape</th></tr>
-<tr><td><code>&lt;project&gt;-ecs-deploy</code> event rule &rarr; log group</td><td>Frequency + Lead Time</td><td>matches <code>SERVICE_DEPLOYMENT_COMPLETED</code>/<code>_FAILED</code>: the end of a rollout, not every state flap</td></tr>
+<tr><td>CI &ldquo;Record deploy event&rdquo; step &rarr; log group + <code>Deployments</code> metric</td><td>Frequency + Lead Time</td><td>the commit SHA, the actor and a lead-time anchor, written once per master deploy; the dashboard counts these</td></tr>
+<tr><td><code>&lt;project&gt;-ecs-deploy</code> event rule &rarr; log group</td><td>cross-check</td><td>matches <code>SERVICE_DEPLOYMENT_COMPLETED</code>/<code>_FAILED</code>: a server-side confirmation the rollout finished, not the frequency count (it has no SHA)</td></tr>
 <tr><td><code>&lt;project&gt;-alb-5xx</code> alarm</td><td>Change Failure Rate</td><td><code>Sum</code> of target 5xx &ge; 5 over two 5-minute periods — a bad task, not the edge, and not one flapping request</td></tr>
 <tr><td>the alarm's <code>ok_actions</code></td><td>Time to Restore</td><td>the recovery transition, published to the same topic as the breach, dated</td></tr>
 <tr><td><code>&lt;project&gt;-dora</code> dashboard</td><td>the review pane</td><td>deploys, 5xx, p50/p99 latency and unhealthy hosts in one view</td></tr>
@@ -68,14 +69,14 @@
 <h3>Change Failure Rate and Time to Restore are the same alarm</h3>
 <p>A bad deploy shows up as 5xx at the ALB, so the alarm <em>is</em> the change-failure signal. Its <code>ok_actions</code> is the other half: the transition back to OK is a dated "service restored" event on the same channel. One resource, two metrics, which is why the pair is honest — you cannot count the failure without also seeing the recovery.</p>
 
-<h3>Deploy frequency is derived, not reported</h3>
-<p>There is no "deploys" API to poll. The ECS deployment state-change event is the deploy outcome, and it already carries the cluster and the commit the task revision names — because the image tag <em>is</em> the git SHA and the repository is immutable. The event is the frequency count and the lead-time anchor in one.</p>
+<h3>The deploy event is emitted by CI, not inferred</h3>
+<p>There is no "deploys" API to poll, and the ECS deployment state-change event carries the deployment <em>id</em> and the cluster — but not the commit or the actor, so it cannot anchor lead time. CI closes that: after the apply, the deploy job writes a dated record (<code>sha</code>, <code>actor</code>, <code>deployed_at</code>, <code>lead_time_seconds</code> = now &minus; commit time) to the <code>&lt;project&gt;-deploys</code> log group and a <code>Deployments</code> datapoint to the <code>phlaude-app/dora</code> namespace. The ECS rule stays as the server-side cross-check. The step is best-effort: the rollout already succeeded, so a metrics hiccup warns rather than fails the deploy.</p>
 
 <h2>What this deliberately does not do</h2>
 <ul>
 <li><strong>No new runtime.</strong> No exporter, no sidecar, no metrics endpoint. CloudWatch is the store; the pieces that emit are the pipeline and the load balancer.</li>
 <li><strong>No edge change.</strong> The request id is an origin header, not a CloudFront response-headers policy — the edge cannot know which request the app saw.</li>
-<li><strong>No subscriber wired by Terraform.</strong> An email endpoint needs a confirmation dance Terraform cannot own, so subscribing a human to the alarm topic stays an out-of-band step. Until someone subscribes, a breach pages nobody — that is the honest limitation of this cut.</li>
+<li><strong>The subscription is wired, the click is not.</strong> Terraform owns the <code>aws_sns_topic_subscription</code> (from <code>alarm_subscriber_emails</code>), so the topic has a listener and a breach pages someone. AWS still emails a confirmation link the recipient must follow; until then the subscription is <code>PendingConfirmation</code> — the one step no tool can take on a human&rsquo;s behalf.</li>
 <li><strong>Container Insights needed nothing.</strong> It was already <code>enabled</code> on the cluster.</li>
 </ul>
 
@@ -86,7 +87,7 @@
 <ul>
 <li><strong>The quality guardrail goes both ways.</strong> The same deploy events and CFR feed the AI-SDLC epic: is AI-assisted work delivered faster, and does it fail or revert more?</li>
 <li><strong>A metrics endpoint</strong> (the <code>../cfml</code> <code>Dora.java</code> equivalent) is optional — only if the CloudWatch view stops being enough.</li>
-<li><strong>Subscribe the topic</strong>, or the failure signal is decorative.</li>
+<li><strong>Confirm the subscription.</strong> Terraform wires it; the recipient must click the AWS email, or the failure signal stays decorative.</li>
 </ul>
 
 <p class="note">Code: <code>terraform/observability.tf</code>, <code>src/main/java/com/phlaude/web/RequestIdFilter.java</code>, <code>test/dora.bats</code>. Model: <code>docs/DORA.md</code>. Epic #21.</p>

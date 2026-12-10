@@ -5,8 +5,8 @@
 #
 #   bats test/dora.bats                  control plane — deterministic after apply
 #
-# Needs AWS credentials that can read CloudWatch, SNS and ECS — the deploy role
-# has that, so the deploy job runs these after applying.
+# Needs AWS credentials that can read CloudWatch, SNS, ECS and Logs — the deploy
+# role has that, so the deploy job runs these after applying.
 
 setup_file() {
   export PROJECT="${PROJECT:-phlaude-app}"
@@ -52,6 +52,18 @@ alarm() { # alarm <query>
   [ "$output" != "None" ]
   # Same channel as the breach: the doc says this is one incident stream.
   [ "$output" = "$(alarm AlarmActions[0])" ]
+}
+
+# ---------------------------------------------------------------- The page
+
+@test "the incident topic has a subscriber, so a breach pages someone" {
+  run aws sns list-subscriptions-by-topic --topic-arn "$(alarm AlarmActions[0])" \
+    --region "$REGION" --query 'Subscriptions[*].Protocol' --output text
+  [ "$status" -eq 0 ]
+  # Empty means the alarm fires into a topic nobody hears. A confirmation may
+  # still be pending, but the subscription must exist.
+  [ -n "$output" ]
+  [ "$output" != "None" ]
 }
 
 # ---------------------------------------------------------------- Deploy events
