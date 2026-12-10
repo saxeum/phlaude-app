@@ -58,7 +58,7 @@ class SessionStoreTest {
 
     @Test
     void theSessionTablesExist() {
-        // schema.sql created them; the app owns its DDL.
+        // the V1 Flyway baseline created them; the app owns its DDL.
         Integer n = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.tables "
                         + "WHERE table_schema = DATABASE() "
