@@ -2,6 +2,7 @@ package com.phlaude;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -88,5 +89,24 @@ class SecurityTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"WithToken\",\"email\":\"w@example.com\"}"))
                 .andExpect(status().isCreated());
+    }
+
+    // The SPA probes /me on load; anonymous must be a 401 (read as "signed out"),
+    // not a redirect into the Google handshake.
+    @SuppressWarnings("unused")
+    private static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.OidcLoginRequestPostProcessor oidcUser(String email) {
+        return oidcLogin().idToken(t -> t.claim("email", email).claim("email_verified", true));
+    }
+
+    @Test
+    void anonymousMeIsUnauthorized() throws Exception {
+        mvc.perform(get("/me")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void meReportsTheSignedInUser() throws Exception {
+        mvc.perform(get("/me").with(oidcUser("datafabricz@gmail.com")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("datafabricz@gmail.com"));
     }
 }

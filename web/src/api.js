@@ -45,6 +45,27 @@ async function call(path, init = {}) {
   return body ? JSON.parse(body) : null
 }
 
+// Session (#54). The backend does the OAuth dance; the app only needs to know who
+// it is and how to leave. Both are full-page navigations, not fetch: sign-in leaves
+// this page entirely, and logout is a POST the backend has to act on.
+export const signInUrl = () => '/oauth2/authorization/google'
+
+// Returns the signed-in user, or null when anonymous (the backend answers 401).
+export async function me() {
+  const res = await fetch('/me')
+  if (res.status === 401) return null
+  if (!res.ok) throw new ApiError(res.status, res.statusText)
+  return res.json()
+}
+
+export async function signOut() {
+  const token = csrfToken()
+  await fetch('/logout', {
+    method: 'POST',
+    headers: token ? { 'X-XSRF-TOKEN': token } : {},
+  })
+}
+
 const json = (customer) => ({
   headers: { 'content-type': 'application/json' },
   body: JSON.stringify(customer)

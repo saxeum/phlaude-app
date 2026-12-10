@@ -54,11 +54,16 @@ public class SecurityConfig {
                         // configured addresses (#51). A rejected user is sent to
                         // /login?error, which the SPA can turn into a message.
                         .userInfoEndpoint(ui -> ui.oidcUserService(allowlistUserService(allowlist))))
-                .exceptionHandling(ex -> ex.defaultAuthenticationEntryPointFor(
-                        // /customers is called by fetch(), so answer anonymous with a
-                        // status the client can branch on rather than a 302 to Google.
-                        new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
-                        PathPatternRequestMatcher.pathPattern("/customers/**")))
+                .exceptionHandling(ex -> ex
+                        // /customers and /me are called by fetch(), so answer
+                        // anonymous with a status the client can branch on rather
+                        // than a 302 into the Google handshake.
+                        .defaultAuthenticationEntryPointFor(
+                                new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
+                                PathPatternRequestMatcher.pathPattern("/customers/**"))
+                        .defaultAuthenticationEntryPointFor(
+                                new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED),
+                                PathPatternRequestMatcher.pathPattern("/me")))
                 .logout(logout -> logout
                         .logoutSuccessUrl("/")
                         .invalidateHttpSession(true)
