@@ -58,6 +58,18 @@ touches and how to tell it is done.
   `enforce_admins`) but run none of their steps. An ambiguous diff — a first or
   force push, no usable base — assumes code changed, which is the safe default.
 
+## Done (continued)
+
+- **Local sign-in against the docker backend.** `web/vite.config.js` proxied only
+  `/customers`, so the roster, `/me` and the tenant switch got vite's HTML
+  fallback instead of the API. The proxy now forwards every non-asset path and
+  sends `X-Forwarded-Host: localhost:5173`, so Spring builds the OAuth
+  `redirect_uri` for the vite origin. `scripts/bootstrap-local-env.sh` writes a
+  gitignored `.env` (client id, secret, legacy owner) that compose passes in. The
+  Google client needs one registered URI:
+  `http://localhost:5173/login/oauth2/code/google`. See
+  `docs/local-development.md`.
+
 ## P1 — infrastructure
 
 - [ ] **Origin validation.** Add an origin secret header (`X-Origin-Verify`) as a

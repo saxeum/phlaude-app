@@ -43,6 +43,14 @@ services:
       DB_PASSWORD: phlaude
       # Surfaced at /actuator/info; `make check-fresh` compares it to HEAD.
       GIT_COMMIT: ${GIT_COMMIT:-unknown}
+      # Sign-in. Compose reads these from ./.env when present (gitignored), so a
+      # local run can complete the Google flow and admit a real identity. Without
+      # them the client is "not-configured" and sign-in fails, as it should.
+      # See docs/local-development.md.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-not-configured}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-not-configured}
+      ALLOWED_EMAILS: ${ALLOWED_EMAILS:-*}
+      LEGACY_TENANT_OWNER_EMAIL: ${LEGACY_TENANT_OWNER_EMAIL:-}
     ports:
       - "8080:8080"
     depends_on:
