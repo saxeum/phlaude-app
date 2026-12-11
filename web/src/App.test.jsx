@@ -12,6 +12,9 @@ beforeEach(() => {
   api.me.mockResolvedValue({ email: 'datafabricz@gmail.com', name: 'Data Fabricz' })
   api.signInUrl.mockReturnValue('/oauth2/authorization/google')
   api.signOut.mockResolvedValue()
+  // The team panel mounts for an owner, so keep its reads well-formed by default.
+  api.members.mockResolvedValue([])
+  api.invites.mockResolvedValue([])
 })
 
 describe('App', () => {
@@ -182,6 +185,88 @@ describe('App', () => {
 
     // A write refused for a non-member is explained, not silently dropped.
     expect((await screen.findByRole('alert')).textContent).toContain('not a member of any team')
+  })
+
+  it('hides the switcher when the user has a single tenant', async () => {
+    api.me.mockResolvedValue({
+      email: 'datafabricz@gmail.com',
+      name: 'Data Fabricz',
+      activeTenant: { id: 1, name: 'Solo Co', role: 'owner' },
+      tenants: [{ id: 1, name: 'Solo Co', role: 'owner' }]
+    })
+
+    render(<App />)
+    await screen.findByText('No customers yet.')
+
+    // The active tenant is shown, but the <select> only appears with >1.
+    screen.getByText('Solo Co')
+    expect(screen.queryByLabelText('Active team')).toBeNull()
+  })
+
+  it('switches tenant and reloads when the user has several', async () => {
+    api.me
+      .mockResolvedValueOnce({
+        email: 'datafabricz@gmail.com',
+        name: 'Data Fabricz',
+        activeTenant: { id: 1, name: 'First Co', role: 'owner' },
+        tenants: [
+          { id: 1, name: 'First Co', role: 'owner' },
+          { id: 2, name: 'Second Co', role: 'member' }
+        ]
+      })
+      .mockResolvedValueOnce({
+        email: 'datafabricz@gmail.com',
+        name: 'Data Fabricz',
+        activeTenant: { id: 2, name: 'Second Co', role: 'member' },
+        tenants: [
+          { id: 1, name: 'First Co', role: 'owner' },
+          { id: 2, name: 'Second Co', role: 'member' }
+        ]
+      })
+    api.switchTenant.mockResolvedValue(null)
+
+    render(<App />)
+    await screen.findByText('No customers yet.')
+    expect(api.list).toHaveBeenCalledTimes(1)
+
+    fireEvent.change(screen.getByLabelText('Active team'), { target: { value: '2' } })
+
+    await waitFor(() => expect(api.switchTenant).toHaveBeenCalledWith(2))
+    // The list is reloaded for the new tenant, and the header follows.
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2))
+    // The header follows the switch ("Second Co" also appears as an <option>).
+    expect(document.querySelector('.tenant-name').textContent).toBe('Second Co')
+  })
+
+  it('shows the team panel only to owners', async () => {
+    api.me.mockResolvedValue({
+      email: 'datafabricz@gmail.com',
+      name: 'Data Fabricz',
+      activeTenant: { id: 1, name: 'Solo Co', role: 'member' },
+      tenants: [{ id: 1, name: 'Solo Co', role: 'member' }]
+    })
+
+    render(<App />)
+    await screen.findByText('No customers yet.')
+
+    // A member (not owner) sees no invite form.
+    expect(screen.queryByLabelText('Invite by email')).toBeNull()
+  })
+
+  it('shows the team panel to an owner', async () => {
+    api.me.mockResolvedValue({
+      email: 'datafabricz@gmail.com',
+      name: 'Data Fabricz',
+      activeTenant: { id: 1, name: 'Solo Co', role: 'owner' },
+      tenants: [{ id: 1, name: 'Solo Co', role: 'owner' }]
+    })
+    api.members.mockResolvedValue([])
+    api.invites.mockResolvedValue([])
+
+    render(<App />)
+    await screen.findByText('No customers yet.')
+
+    await screen.findByLabelText('Invite by email')
   })
 
   it('shows who is signed in and offers sign out', async () => {

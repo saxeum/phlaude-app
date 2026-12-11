@@ -82,3 +82,20 @@ a.button {
   text-decoration: none;
   color: inherit;
 }
+
+/* Active tenant + team panel (#79) */
+.tenant-name {
+  font-weight: 600;
+}
+.whoami select {
+  font: inherit;
+  padding: .2rem .4rem;
+}
+.team {
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid #ddd;
+}
+.team h3 {
+  margin-top: 1.25rem;
+}

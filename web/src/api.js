@@ -71,6 +71,22 @@ const json = (customer) => ({
   body: JSON.stringify(customer)
 })
 
+// Session tenant switch (#77). PUT, so it needs the CSRF token like any write.
+export const switchTenant = (tenantId) =>
+  call('/session/tenant', { method: 'PUT', ...json({ tenantId }) })
+
+// Team management (#76). All under /tenants/{id}; the server enforces owner-only.
+const tenantPath = (id) => `/tenants/${id}`
+
+export const members = (id) => call(`${tenantPath(id)}/members`)
+export const removeMember = (id, userId) =>
+  call(`${tenantPath(id)}/members/${userId}`, { method: 'DELETE' })
+export const invites = (id) => call(`${tenantPath(id)}/invites`)
+export const invite = (id, { email, role }) =>
+  call(`${tenantPath(id)}/invites`, { method: 'POST', ...json({ email, role }) })
+export const revokeInvite = (id, inviteId) =>
+  call(`${tenantPath(id)}/invites/${inviteId}`, { method: 'DELETE' })
+
 export const list = () => call(PATH)
 export const get = (id) => call(`${PATH}/${id}`)
 export const create = (customer) => call(PATH, { method: 'POST', ...json(customer) })

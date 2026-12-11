@@ -17,6 +17,9 @@ locals {
   alb_paths = [
     "/customers",
     "/customers/*",
+    # Team management (#78): members and invites, and the session tenant switch.
+    "/tenants/*",
+    "/session/*",
     "/oauth2/*",
     "/login/*",
     "/logout",

@@ -1,0 +1,143 @@
+import { useCallback, useEffect, useState } from 'react'
+import * as api from './api.js'
+
+// Owner-only team panel (#79): the member roster, pending invites, and an invite
+// form. A panel, not a page — it sits under the customer table like the form.
+// Everything here is enforced server-side; this only decides what to show.
+export default function TeamPanel({ tenant }) {
+  const [members, setMembers] = useState([])
+  const [invites, setInvites] = useState([])
+  const [error, setError] = useState('')
+  const [email, setEmail] = useState('')
+  const [role, setRole] = useState('member')
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(async () => {
+    try {
+      const [m, i] = await Promise.all([api.members(tenant.id), api.invites(tenant.id)])
+      setMembers(m)
+      setInvites(i)
+      setError('')
+    } catch (problem) {
+      setError(problem.message)
+    }
+  }, [tenant.id])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  async function sendInvite(event) {
+    event.preventDefault()
+    setBusy(true)
+    try {
+      await api.invite(tenant.id, { email: email.trim(), role })
+      setEmail('')
+      await load()
+    } catch (problem) {
+      setError(problem.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function revoke(invite) {
+    try {
+      await api.revokeInvite(tenant.id, invite.id)
+      await load()
+    } catch (problem) {
+      setError(problem.message)
+    }
+  }
+
+  async function removeMember(member) {
+    try {
+      await api.removeMember(tenant.id, member.id)
+      await load()
+    } catch (problem) {
+      setError(problem.message)
+    }
+  }
+
+  return (
+    <section className="team">
+      <h2>Team — {tenant.name}</h2>
+
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+
+      <form className="form" onSubmit={sendInvite}>
+        <label>
+          Invite by email
+          <input
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="teammate@example.com"
+          />
+        </label>
+        <label>
+          Role
+          <select value={role} onChange={(event) => setRole(event.target.value)}>
+            <option value="member">member</option>
+            <option value="owner">owner</option>
+          </select>
+        </label>
+        <button type="submit" disabled={busy || !email.trim()}>
+          Invite
+        </button>
+      </form>
+
+      <h3>Members</h3>
+      <table>
+        <thead>
+          <tr>
+            <th>Email</th>
+            <th>Role</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {members.map((member) => (
+            <tr key={member.id}>
+              <td>{member.email}</td>
+              <td>{member.role}</td>
+              <td className="actions">
+                <button onClick={() => removeMember(member)}>Remove</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      <h3>Pending invites</h3>
+      {invites.length === 0 ? (
+        <p>No pending invites.</p>
+      ) : (
+        <table>
+          <thead>
+            <tr>
+              <th>Email</th>
+              <th>Role</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {invites.map((invite) => (
+              <tr key={invite.id}>
+                <td>{invite.email}</td>
+                <td>{invite.role}</td>
+                <td className="actions">
+                  <button onClick={() => revoke(invite)}>Revoke</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  )
+}

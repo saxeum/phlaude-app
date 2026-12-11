@@ -34,7 +34,7 @@ class MigrationTest {
 
         flyway.migrate();
 
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("2");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("3");
         assertThat(tableExists(db, "customer")).isTrue();
         assertThat(tableExists(db, "SPRING_SESSION")).isTrue();
         assertThat(tableExists(db, "SPRING_SESSION_ATTRIBUTES")).isTrue();
@@ -43,6 +43,8 @@ class MigrationTest {
         assertThat(tableExists(db, "tenant")).isTrue();
         assertThat(tableExists(db, "app_user")).isTrue();
         assertThat(tableExists(db, "tenant_member")).isTrue();
+        // V3 adds invites.
+        assertThat(tableExists(db, "tenant_invite")).isTrue();
     }
 
     @Test
@@ -63,7 +65,7 @@ class MigrationTest {
 
         // Baselined at V1, then V2 runs on top: pre-existing DDL is trusted, not
         // re-run, and the tenancy tables are added.
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("2");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("3");
         // The row survived — the baseline did not drop and recreate the table —
         // and the migration put it in the legacy tenant.
         try (Connection c = connect(db); Statement s = c.createStatement();

@@ -83,6 +83,14 @@ behavior() { # behavior <path pattern> <query>
   [ "$output" = "alb" ]
 }
 
+@test "the team-management paths go to the API" {
+  for path in '/tenants/*' '/session/*'; do
+    run behavior "$path" TargetOriginId
+    [ "$status" -eq 0 ]
+    [ "$output" = "alb" ]
+  done
+}
+
 @test "the sign-in and session endpoints go to the API" {
   for path in '/oauth2/*' '/login/*' '/logout' '/me'; do
     run behavior "$path" TargetOriginId
