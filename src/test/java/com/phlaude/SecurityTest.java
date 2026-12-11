@@ -114,6 +114,7 @@ class SecurityTest {
     void meReportsTheSignedInUserAndTheirTenants() throws Exception {
         mvc.perform(get("/me").with(Tenants.oidc(SUBJECT, EMAIL)))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").isNumber())
                 .andExpect(jsonPath("$.email").value(EMAIL))
                 .andExpect(jsonPath("$.activeTenant.role").value("owner"))
                 .andExpect(jsonPath("$.tenants[0].name").value("SecurityTest tenant"));

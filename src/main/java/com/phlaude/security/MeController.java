@@ -25,6 +25,7 @@ public class MeController {
     @GetMapping("/me")
     public MeResponse me(@AuthenticationPrincipal OidcUser user, HttpSession session) {
         return new MeResponse(
+                tenantAccess.userId(user),
                 user.getEmail(),
                 user.getFullName() == null ? user.getEmail() : user.getFullName(),
                 tenantAccess.active(user, session),

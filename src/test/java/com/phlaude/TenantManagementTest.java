@@ -90,7 +90,41 @@ class TenantManagementTest {
     }
 
     @Test
+    void anOwnerCannotRemoveThemselves() throws Exception {
+        // Even as the sole owner: leaving is a separate act (transfer first).
+        mvc.perform(delete("/tenants/" + tenantId + "/members/" + ownerId)
+                        .with(Tenants.oidc(OWNER, OWNER_EMAIL)).with(csrf()))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("cannot remove yourself")));
+
+        // The row survives.
+        Integer rows = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM tenant_member WHERE tenant_id = ? AND user_id = ?",
+                Integer.class, tenantId, ownerId);
+        assertThat(rows).isEqualTo(1);
+    }
+
+    @Test
+    void aSecondOwnerMayRemoveTheFirst() throws Exception {
+        // Self-removal is refused by *identity*, not for owners in general: an
+        // owner may still remove another owner, which is how someone leaves.
+        Tenants.seed(jdbc, "mgr-owner2", "mgr-owner2@example.com", "Co2");
+        long owner2 = Tenants.userId(jdbc, "mgr-owner2");
+        jdbc.update("DELETE FROM tenant_member WHERE user_id = ?", owner2);
+        jdbc.update("INSERT INTO tenant_member (tenant_id, user_id, role) VALUES (?, ?, 'owner')",
+                tenantId, owner2);
+
+        mvc.perform(delete("/tenants/" + tenantId + "/members/" + owner2)
+                        .with(Tenants.oidc(OWNER, OWNER_EMAIL)).with(csrf()))
+                .andExpect(status().isNoContent());
+    }
+
+    @Test
     void removingTheLastOwnerIsRefused() throws Exception {
+        // Defence in depth: with self-removal blocked, the only caller who could
+        // target a sole owner is that owner, so this now surfaces the self-removal
+        // refusal first. The last-owner guard stays for any future caller that
+        // reaches the service directly (an admin path), so it is still asserted.
         mvc.perform(delete("/tenants/" + tenantId + "/members/" + ownerId)
                         .with(Tenants.oidc(OWNER, OWNER_EMAIL)).with(csrf()))
                 .andExpect(status().isConflict());

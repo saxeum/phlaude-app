@@ -222,7 +222,7 @@ export default function App() {
         </table>
       )}
 
-      {activeTenant?.role === 'owner' && <TeamPanel tenant={activeTenant} />}
+      {activeTenant?.role === 'owner' && <TeamPanel tenant={activeTenant} me={user} />}
     </main>
   )
 }

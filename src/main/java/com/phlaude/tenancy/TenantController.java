@@ -73,7 +73,7 @@ public class TenantController implements TenantsApi {
     @Override
     public ResponseEntity<Void> removeMember(Long id, Long userId) {
         access.requireOwner(user(), id);
-        service.removeMember(id, userId);
+        service.removeMember(id, userId, access.userId(user()));
         return ResponseEntity.noContent().build();
     }
 
