@@ -79,6 +79,109 @@ public class TenantRepository {
                 (rs, rowNum) -> rs.getLong("id"), oidcSubject).stream().findFirst();
     }
 
+    // ---------------------------------------------------------------- invites
+
+    /** Still-open invites for a tenant, newest first. */
+    public List<InviteRow> invites(long tenantId) {
+        return jdbc.query(
+                "SELECT i.id, i.email, i.role, i.created_at FROM tenant_invite i "
+                        + "WHERE i.tenant_id = ? ORDER BY i.id",
+                (rs, rowNum) -> new InviteRow(
+                        rs.getLong("id"), rs.getString("email"), rs.getString("role")),
+                tenantId);
+    }
+
+    /** Open invites addressed to a verified email, across every tenant. */
+    public List<InviteRow.TenantInvite> invitesForEmail(String email) {
+        return jdbc.query(
+                "SELECT id, tenant_id, role FROM tenant_invite WHERE email = ? ORDER BY tenant_id",
+                (rs, rowNum) -> new InviteRow.TenantInvite(
+                        rs.getLong("id"), rs.getLong("tenant_id"), rs.getString("role")),
+                email);
+    }
+
+    public boolean inviteExists(long tenantId, String email) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM tenant_invite WHERE tenant_id = ? AND email = ?",
+                Integer.class, tenantId, email);
+        return n != null && n > 0;
+    }
+
+    /**
+     * Record an invite. The unique key (tenant_id, email) is the race guard: a
+     * duplicate insert throws, which the service turns into a 409.
+     */
+    @Transactional
+    public long createInvite(long tenantId, String email, String role, Long invitedBy) {
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbc.update(con -> {
+            var ps = con.prepareStatement(
+                    "INSERT INTO tenant_invite (tenant_id, email, role, invited_by) VALUES (?, ?, ?, ?)",
+                    java.sql.Statement.RETURN_GENERATED_KEYS);
+            ps.setLong(1, tenantId);
+            ps.setString(2, email);
+            ps.setString(3, role);
+            if (invitedBy == null) ps.setNull(4, java.sql.Types.BIGINT);
+            else ps.setLong(4, invitedBy);
+            return ps;
+        }, keyHolder);
+        return keyHolder.getKey().longValue();
+    }
+
+    /** Revoke an invite in a tenant. Returns false if it was not there (404). */
+    @Transactional
+    public boolean deleteInvite(long tenantId, long inviteId) {
+        return jdbc.update(
+                "DELETE FROM tenant_invite WHERE tenant_id = ? AND id = ?",
+                tenantId, inviteId) > 0;
+    }
+
+    /**
+     * Accept every open invite addressed to this user's verified email: record the
+     * membership and delete the invite, in one transaction. Returns the tenant ids
+     * accepted (empty if none). Idempotent: a second call finds no invite rows and
+     * is a no-op, because accepting deleted them.
+     */
+    @Transactional
+    public List<Long> acceptInvites(long userId, String email) {
+        List<InviteRow.TenantInvite> pending = invitesForEmail(email);
+        for (InviteRow.TenantInvite invite : pending) {
+            addMember(invite.tenantId(), userId, invite.role());
+            deleteInvite(invite.tenantId(), invite.id());
+        }
+        return pending.stream().map(InviteRow.TenantInvite::tenantId).toList();
+    }
+
+    // ---------------------------------------------------------------- members
+
+    /** Members of a tenant with their role, ordered by join time then id. */
+    public List<MemberRow> members(long tenantId) {
+        return jdbc.query(
+                "SELECT u.id, u.email, u.display_name, m.role FROM tenant_member m "
+                        + "JOIN app_user u ON u.id = m.user_id "
+                        + "WHERE m.tenant_id = ? ORDER BY m.created_at, u.id",
+                (rs, rowNum) -> new MemberRow(
+                        rs.getLong("id"), rs.getString("email"),
+                        rs.getString("display_name"), rs.getString("role")),
+                tenantId);
+    }
+
+    /** How many owners a tenant has — for the last-owner guard. */
+    public int ownerCount(long tenantId) {
+        Integer n = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM tenant_member WHERE tenant_id = ? AND role = 'owner'",
+                Integer.class, tenantId);
+        return n == null ? 0 : n;
+    }
+
+    /** Remove a member from a tenant. Returns false if they were not one (404). */
+    @Transactional
+    public boolean removeMember(long tenantId, long userId) {
+        return jdbc.update(
+                "DELETE FROM tenant_member WHERE tenant_id = ? AND user_id = ?",
+                tenantId, userId) > 0;
+    }
+
     /** Create a tenant and return its id. */
     @Transactional
     public long createTenant(String name) {

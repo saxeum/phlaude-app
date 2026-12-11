@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import * as api from './api.js'
 import CustomerForm from './CustomerForm.jsx'
+import TeamPanel from './TeamPanel.jsx'
 
 // The server sends a verified-but-unprovisioned identity here after sign-in
 // (TenantSuccessHandler -> /?login_error). It is the one path where the user is
@@ -19,6 +20,10 @@ export default function App() {
   const [signedOut, setSignedOut] = useState(false)
   // Signed in, but no tenant to belong to: refused by the server, not an error.
   const [notAMember, setNotAMember] = useState(cameFromLoginError)
+  // The active tenant and the caller's memberships, from /me. Undefined until the
+  // probe resolves; the switcher shows only when there is more than one.
+  const [activeTenant, setActiveTenant] = useState(null)
+  const [tenants, setTenants] = useState([])
 
   const refresh = useCallback(async () => {
     try {
@@ -55,6 +60,8 @@ export default function App() {
       .then((who) => {
         if (!active) return
         setUser(who)
+        setActiveTenant(who.activeTenant ?? null)
+        setTenants(who.tenants ?? [])
         // A successful probe proves membership, so a stale ?login_error in the URL
         // must not keep showing the refusal.
         setNotAMember(false)
@@ -69,6 +76,21 @@ export default function App() {
       active = false
     }
   }, [refresh])
+
+  async function switchTenant(event) {
+    const tenantId = Number(event.target.value)
+    try {
+      await api.switchTenant(tenantId)
+      // Re-probe so the header, the list and the panel all follow the new tenant.
+      const who = await api.me()
+      setUser(who)
+      setActiveTenant(who.activeTenant ?? null)
+      setTenants(who.tenants ?? [])
+      await refresh()
+    } catch (problem) {
+      setError(problem.message)
+    }
+  }
 
   async function signOut() {
     await api.signOut()
@@ -132,12 +154,28 @@ export default function App() {
     <main>
       <header className="bar">
         <h1>Customers</h1>
-        {user && (
-          <span className="whoami">
-            {user.email}
-            <button onClick={signOut}>Sign out</button>
-          </span>
-        )}
+        <span className="whoami">
+          {activeTenant && <span className="tenant-name">{activeTenant.name}</span>}
+          {tenants.length > 1 && (
+            <select
+              aria-label="Active team"
+              value={activeTenant?.id ?? ''}
+              onChange={switchTenant}
+            >
+              {tenants.map((tenant) => (
+                <option key={tenant.id} value={tenant.id}>
+                  {tenant.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {user && (
+            <>
+              {user.email}
+              <button onClick={signOut}>Sign out</button>
+            </>
+          )}
+        </span>
       </header>
 
       {error && (
@@ -183,6 +221,8 @@ export default function App() {
           </tbody>
         </table>
       )}
+
+      {activeTenant?.role === 'owner' && <TeamPanel tenant={activeTenant} />}
     </main>
   )
 }

@@ -39,6 +39,12 @@ public class TenantProvisioning {
         String email = user.getEmail();
         long userId = repository.upsertUser(subject, email, user.getFullName());
 
+        // Accept any open invite for this verified email (#75) before deciding:
+        // an invited identity is admitted even with no prior membership, and the
+        // invite is consumed. Idempotent — accepting deletes the rows, so a second
+        // login finds none.
+        repository.acceptInvites(userId, email);
+
         if (!repository.memberships(userId).isEmpty()) {
             return userId;
         }

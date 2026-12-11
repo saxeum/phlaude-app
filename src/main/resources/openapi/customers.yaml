@@ -8,6 +8,8 @@ servers:
 tags:
   - name: customers
     description: Customer management
+  - name: tenants
+    description: Team management — members and invites
 paths:
   /customers:
     get:
@@ -89,6 +91,129 @@ paths:
           description: Deleted
         '404':
           description: Not found
+  /tenants/{id}/members:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      tags: [tenants]
+      operationId: listMembers
+      summary: List the members of a tenant
+      responses:
+        '200':
+          description: Members and their roles
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Member'
+        '404':
+          description: Not a member of this tenant (existence does not leak)
+  /tenants/{id}/members/{userId}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    delete:
+      tags: [tenants]
+      operationId: removeMember
+      summary: Remove a member (owner only; refuses the last owner)
+      responses:
+        '204':
+          description: Removed
+        '403':
+          description: A member, but not an owner of this tenant
+        '404':
+          description: Not a member of this tenant (existence does not leak)
+        '409':
+          description: Refused — cannot remove the last owner
+  /tenants/{id}/invites:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    get:
+      tags: [tenants]
+      operationId: listInvites
+      summary: List pending invites (owner only)
+      responses:
+        '200':
+          description: Pending invites
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Invite'
+        '403':
+          description: A member, but not an owner of this tenant
+        '404':
+          description: Not a member of this tenant (existence does not leak)
+    post:
+      tags: [tenants]
+      operationId: createInvite
+      summary: Invite an email to the tenant (owner only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InviteInput'
+      responses:
+        '201':
+          description: Invited
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invite'
+        '403':
+          description: A member, but not an owner of this tenant
+        '404':
+          description: Not a member of this tenant (existence does not leak)
+        '409':
+          description: Already a member or already invited
+  /tenants/{id}/invites/{inviteId}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: inviteId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+    delete:
+      tags: [tenants]
+      operationId: revokeInvite
+      summary: Revoke a pending invite (owner only)
+      responses:
+        '204':
+          description: Revoked
+        '403':
+          description: A member, but not an owner of this tenant
+        '404':
+          description: No such invite in this tenant
 components:
   schemas:
     Customer:
@@ -117,3 +242,43 @@ components:
           # 320 is the column width; without a bound here the request reaches
           # the database and a long one comes back as a 500 instead of a 400.
           maxLength: 320
+    Member:
+      type: object
+      required: [id, email, role]
+      properties:
+        id:
+          type: integer
+          format: int64
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+          nullable: true
+        role:
+          type: string
+          enum: [owner, member]
+    Invite:
+      type: object
+      required: [id, email, role]
+      properties:
+        id:
+          type: integer
+          format: int64
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [owner, member]
+    InviteInput:
+      type: object
+      required: [email, role]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 320
+        role:
+          type: string
+          enum: [owner, member]

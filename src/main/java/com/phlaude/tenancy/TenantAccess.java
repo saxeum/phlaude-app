@@ -45,6 +45,36 @@ public class TenantAccess {
         return first;
     }
 
+    /**
+     * Require the signed-in user to be a member of {@code tenantId}, returning
+     * their role in it. Non-membership is a 404 (existence does not leak).
+     */
+    public String requireMember(OidcUser user, long tenantId) {
+        long userId = userId(user);
+        return repository.membership(userId, tenantId)
+                .map(TenantRef::role)
+                .orElseThrow(() -> new NotAMemberException(
+                        "Not a member of tenant " + tenantId));
+    }
+
+    /** Whether the signed-in user belongs to the tenant. */
+    public boolean isMember(OidcUser user, long tenantId) {
+        return repository.membership(userId(user), tenantId).isPresent();
+    }
+
+    /** As {@link #requireMember}, additionally requiring the {@code owner} role. */
+    public void requireOwner(OidcUser user, long tenantId) {
+        if (!"owner".equals(requireMember(user, tenantId))) {
+            throw new NotOwnerException("Not an owner of tenant " + tenantId);
+        }
+    }
+
+    /** The app_user id for a signed-in identity, or a refusal if unknown. */
+    public long userId(OidcUser user) {
+        return repository.userId(user.getSubject())
+                .orElseThrow(() -> new NotProvisionedException("Unknown user " + user.getEmail()));
+    }
+
     /** The user's memberships, for /me. */
     public List<TenantRef> memberships(OidcUser user) {
         return repository.memberships(userId(user));
@@ -57,8 +87,4 @@ public class TenantAccess {
                 .orElseThrow(() -> new NotProvisionedException("Tenant " + tenantId));
     }
 
-    private long userId(OidcUser user) {
-        return repository.userId(user.getSubject())
-                .orElseThrow(() -> new NotProvisionedException("Unknown user " + user.getEmail()));
-    }
 }

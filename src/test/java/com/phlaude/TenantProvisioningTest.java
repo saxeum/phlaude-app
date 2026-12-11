@@ -90,6 +90,46 @@ class TenantProvisioningTest {
     }
 
     @Test
+    void anInvitedEmailGetsMembershipAndTheInviteIsConsumed() {
+        long tenantId = Tenants.seed(jdbc, "prov-owner", "owner@example.com", "Invite Co");
+        jdbc.update(
+                "INSERT INTO tenant_invite (tenant_id, email, role) VALUES (?, ?, 'member')",
+                tenantId, "invited@example.com");
+
+        // The invited identity has no membership before sign-in.
+        long userId = provisioning.onLogin(user("prov-invited", "invited@example.com"));
+
+        assertThat(repository.memberships(userId))
+                .extracting(t -> t.id()).containsExactly(tenantId);
+        assertThat(repository.memberships(userId))
+                .extracting(t -> t.role()).containsExactly("member");
+        // The invite row is gone.
+        Integer invites = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM tenant_invite WHERE tenant_id = ? AND email = ?",
+                Integer.class, tenantId, "invited@example.com");
+        assertThat(invites).isZero();
+    }
+
+    @Test
+    void acceptingAnInviteTwiceIsIdempotentAndCreatesNoDuplicate() {
+        long tenantId = Tenants.seed(jdbc, "prov-owner2", "owner2@example.com", "Invite Co 2");
+        jdbc.update(
+                "INSERT INTO tenant_invite (tenant_id, email, role) VALUES (?, ?, 'member')",
+                tenantId, "invited2@example.com");
+
+        long first = provisioning.onLogin(user("prov-invited2", "invited2@example.com"));
+        long second = provisioning.onLogin(user("prov-invited2", "invited2@example.com"));
+
+        assertThat(second).isEqualTo(first);
+        assertThat(repository.memberships(first))
+                .extracting(t -> t.id()).containsExactly(tenantId);
+        Integer rows = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM tenant_member m JOIN app_user u ON u.id = m.user_id "
+                        + "WHERE u.oidc_subject = ?", Integer.class, "prov-invited2");
+        assertThat(rows).isEqualTo(1);
+    }
+
+    @Test
     void theLegacyOwnerTakesOwnershipOfThePreExistingData() throws Exception {
         // The V2 migration seeds tenant 1 named Legacy; the owner is set here.
         assertThat(repository.tenantExists(1L)).isTrue();
