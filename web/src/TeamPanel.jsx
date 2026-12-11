@@ -12,15 +12,21 @@ export default function TeamPanel({ tenant }) {
   const [role, setRole] = useState('member')
   const [busy, setBusy] = useState(false)
 
+  // The two reads are independent and must not be coupled: a failure on one
+  // (a transient 404 during a rollout, a blip) must not blank the other. With a
+  // single Promise.all, a refused /invites hid the member roster entirely — the
+  // owner could not see themselves in their own team. allSettled keeps each
+  // half that succeeded and reports the half that did not.
   const load = useCallback(async () => {
-    try {
-      const [m, i] = await Promise.all([api.members(tenant.id), api.invites(tenant.id)])
-      setMembers(m)
-      setInvites(i)
-      setError('')
-    } catch (problem) {
-      setError(problem.message)
-    }
+    const [m, i] = await Promise.allSettled([
+      api.members(tenant.id),
+      api.invites(tenant.id),
+    ])
+    if (m.status === 'fulfilled') setMembers(m.value)
+    if (i.status === 'fulfilled') setInvites(i.value)
+
+    const failed = [m, i].find((r) => r.status === 'rejected')
+    setError(failed ? failed.reason.message : '')
   }, [tenant.id])
 
   useEffect(() => {

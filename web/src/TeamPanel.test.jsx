@@ -63,6 +63,20 @@ describe('TeamPanel', () => {
     await waitFor(() => expect(api.removeMember).toHaveBeenCalledWith(5, 1))
   })
 
+  it('still shows the members when the invites read fails', async () => {
+    // The regression: members and invites were one Promise.all, so a refused
+    // /invites blanked the roster and an owner could not see themselves. The two
+    // reads are independent now; the roster survives the invites failure, and the
+    // failure is still reported.
+    api.invites.mockRejectedValue(
+      Object.assign(new Error('No such tenant.'), { status: 404 })
+    )
+    render(<TeamPanel tenant={tenant} />)
+
+    await screen.findByText('owner@example.com')
+    expect((await screen.findByRole('alert')).textContent).toContain('No such tenant')
+  })
+
   it('revokes a pending invite', async () => {
     api.invites.mockResolvedValue([{ id: 9, email: 'pending@example.com', role: 'member' }])
     api.revokeInvite.mockResolvedValue(null)
