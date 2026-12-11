@@ -53,11 +53,26 @@ public class TenantManagementService {
     }
 
     /**
-     * Remove a member. Refuses to remove the last owner (409): a tenant with no
-     * owner could never be administered again, and no other path restores one.
+     * Remove a member. Two refusals, both 409:
+     *
+     * <ul>
+     *   <li>An owner may not remove themselves. Leaving is a different act with
+     *       different rules (transferring ownership first); until one exists this
+     *       is blocked so a lone owner cannot strand their own tenant.</li>
+     *   <li>The last owner may not be removed at all: a tenant with no owner could
+     *       never be administered again, and no path restores one.</li>
+     * </ul>
+     *
+     * @param actingUserId the caller, so self-removal is refused by identity rather
+     *                     than by trusting the client to exclude its own row
      */
     @Transactional
-    public void removeMember(long tenantId, long userId) {
+    public void removeMember(long tenantId, long userId, long actingUserId) {
+        if (userId == actingUserId) {
+            throw new ConflictException(
+                    "You cannot remove yourself from tenant " + tenantId
+                            + "; another owner must do it");
+        }
         boolean owner = repository.members(tenantId).stream()
                 .anyMatch(m -> m.id() == userId && "owner".equals(m.role()));
         if (owner && repository.ownerCount(tenantId) <= 1) {

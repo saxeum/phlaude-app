@@ -4,7 +4,7 @@ import * as api from './api.js'
 // Owner-only team panel (#79): the member roster, pending invites, and an invite
 // form. A panel, not a page — it sits under the customer table like the form.
 // Everything here is enforced server-side; this only decides what to show.
-export default function TeamPanel({ tenant }) {
+export default function TeamPanel({ tenant, me }) {
   const [members, setMembers] = useState([])
   const [invites, setInvites] = useState([])
   const [error, setError] = useState('')
@@ -107,15 +107,24 @@ export default function TeamPanel({ tenant }) {
           </tr>
         </thead>
         <tbody>
-          {members.map((member) => (
-            <tr key={member.id}>
-              <td>{member.email}</td>
-              <td>{member.role}</td>
-              <td className="actions">
-                <button onClick={() => removeMember(member)}>Remove</button>
-              </td>
-            </tr>
-          ))}
+          {members.map((member) => {
+            // The panel does not offer to remove you. The API refuses it too
+            // (409), so this is the honest UI, not the guard.
+            const isSelf = me != null && member.id === me.id
+            return (
+              <tr key={member.id}>
+                <td>{member.email}</td>
+                <td>{member.role}</td>
+                <td className="actions">
+                  {isSelf ? (
+                    <span className="muted">you</span>
+                  ) : (
+                    <button onClick={() => removeMember(member)}>Remove</button>
+                  )}
+                </td>
+              </tr>
+            )
+          })}
         </tbody>
       </table>
 

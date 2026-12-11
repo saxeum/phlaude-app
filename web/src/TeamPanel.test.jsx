@@ -63,6 +63,34 @@ describe('TeamPanel', () => {
     await waitFor(() => expect(api.removeMember).toHaveBeenCalledWith(5, 1))
   })
 
+  it('does not offer to remove the signed-in owner from their own roster', async () => {
+    // You are member 1 here (me.id === member.id): the row is shown, marked, and
+    // carries no Remove button. The API refuses it too (409); this is the honest
+    // UI, not the guard.
+    api.members.mockResolvedValue([
+      { id: 1, email: 'owner@example.com', role: 'owner' },
+      { id: 2, email: 'mate@example.com', role: 'member' },
+    ])
+    render(<TeamPanel tenant={tenant} me={{ id: 1, email: 'owner@example.com' }} />)
+    await screen.findByText('owner@example.com')
+
+    // One Remove button — for the other member, not for you.
+    expect(screen.getAllByText('Remove')).toHaveLength(1)
+    expect(screen.getByText('you')).toBeTruthy()
+  })
+
+  it('offers Remove for every other member', async () => {
+    api.members.mockResolvedValue([
+      { id: 1, email: 'owner@example.com', role: 'owner' },
+      { id: 2, email: 'mate@example.com', role: 'member' },
+    ])
+    render(<TeamPanel tenant={tenant} me={{ id: 1, email: 'owner@example.com' }} />)
+    await screen.findByText('mate@example.com')
+
+    fireEvent.click(screen.getByText('Remove'))
+    await waitFor(() => expect(api.removeMember).toHaveBeenCalledWith(5, 2))
+  })
+
   it('still shows the members when the invites read fails', async () => {
     // The regression: members and invites were one Promise.all, so a refused
     // /invites blanked the roster and an owner could not see themselves. The two

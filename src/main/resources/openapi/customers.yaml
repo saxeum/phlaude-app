@@ -131,7 +131,7 @@ paths:
     delete:
       tags: [tenants]
       operationId: removeMember
-      summary: Remove a member (owner only; refuses the last owner)
+      summary: Remove a member (owner only; refuses self-removal and the last owner)
       responses:
         '204':
           description: Removed
@@ -140,7 +140,7 @@ paths:
         '404':
           description: Not a member of this tenant (existence does not leak)
         '409':
-          description: Refused — cannot remove the last owner
+          description: Refused — an owner removing themselves, or the last owner
   /tenants/{id}/invites:
     parameters:
       - name: id
