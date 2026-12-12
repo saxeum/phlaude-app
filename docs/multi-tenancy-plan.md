@@ -1,9 +1,13 @@
 # Plan: multi-tenancy
 
-Status: plan only. Nothing here is built.
+Status: **built.** Milestones 1-3 shipped (V1-V3 migrations, tenant-scoped
+customers, invites, the tenant switcher); Milestone 4 (#80) is open. This started
+as a plan and is kept as the record of the shape and the decisions; the code is
+the source of truth for behaviour.
 
-Today there is one global customer list. `CustomerService` selects every row in
-`customer`; `CustomerController` never asks who is calling. The Google sign-in
+The problem it set out to solve: originally there was one global customer list.
+`CustomerService` selected every row in `customer`, and
+`CustomerController` never asked who was calling. The Google sign-in
 (#48–#55) gives an authenticated email, but that email only gates access — it
 does not partition anything.
 
@@ -312,8 +316,11 @@ tenant.
    `ALLOWED_EMAILS` narrows to a coarse outer gate over who may hold a
    membership; it no longer mints tenants. Tenant creation is an operator action
    (`docs/who-creates-a-tenant.pdf`).
-3. Who owns the existing customers, and is that data disposable or must it move
-   to the `Legacy` tenant with a named owner?
+3. ~~Who owns the existing customers, and is that data disposable or must it
+   move to the `Legacy` tenant with a named owner?~~ **Resolved:** the rows moved
+   to the `Legacy` tenant (id=1) and it now has owners. `LEGACY_TENANT_OWNER_EMAIL`
+   claimed it at first sign-in and is cleared in the deployed environment (#74);
+   it remains the bootstrap path for a *fresh* environment's first sign-in.
 4. Are `owner` and `member` the only roles, or is a read-only role needed now?
    No role is added without an action that needs it.
 5. Is whole-database restore acceptable, or does a tenant need an independent

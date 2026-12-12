@@ -88,14 +88,17 @@ variable "allowed_emails" {
 variable "legacy_tenant_owner_email" {
   description = <<-EOT
     Verified Google address that takes ownership of the pre-existing data in the
-    Legacy tenant (id=1) at first sign-in (V2 migration). The migration cannot
-    invent an owner, so without this the old rows are orphaned and unreadable.
-    Provisioning attaches this address to tenant 1 as 'owner' the first time it
-    signs in and is on the allowlist; remove the setting once the membership
-    exists. Empty (default) leaves tenant 1 unowned.
+    Legacy tenant (id=1) at first sign-in. This is the bootstrap path for a
+    *fresh* environment: the V2 migration cannot invent an owner, so without this
+    the old rows are orphaned and unreadable. Provisioning attaches this address
+    to tenant 1 as 'owner' the first time it signs in and is on the allowlist.
+
+    Set it only until tenant 1 has an owner, then clear it (the default). The
+    deployed environment has claimed its Legacy tenant (#74), so it is empty here;
+    a new environment sets it for its first sign-in and clears it after.
   EOT
   type        = string
-  default     = "datafabricz@gmail.com"
+  default     = ""
 }
 
 variable "alarm_subscriber_emails" {
