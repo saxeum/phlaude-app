@@ -6,7 +6,10 @@
 # port-forwards 3306 over SSM Session Manager, and cleans everything up on exit.
 #
 # Usage:  ./scripts/mysql-prompt.sh
-# Env:    REGION, PROJECT, DB_IDENTIFIER, INSTANCE_TYPE, KEEP=1 (don't tear down)
+# The jumphost carries an EC2 self-terminate after TTL_MINUTES (default 180), so
+# an unclean exit cannot strand it.
+#
+# Env:    REGION, PROJECT, DB_IDENTIFIER, INSTANCE_TYPE, TTL_MINUTES, KEEP=1 (don't tear down)
 set -euo pipefail
 
 REGION="${REGION:-ap-southeast-2}"
@@ -16,6 +19,9 @@ INSTANCE_TYPE="${INSTANCE_TYPE:-t4g.nano}"
 PROFILE="phlaude-rds-shell"
 ROLE="phlaude-rds-shell"
 LOCAL_PORT="${LOCAL_PORT:-13306}"
+# The jumphost terminates itself after this many minutes, whatever happens to the
+# local script, so a crash or KEEP=1 cannot strand an instance.
+TTL_MINUTES="${TTL_MINUTES:-180}"
 
 log() { printf '>> %s\n' "$*" >&2; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -72,13 +78,19 @@ AMI="$(aws ssm get-parameter --name "/aws/service/ami-amazon-linux-latest/$AMI_N
 log "instance type $INSTANCE_TYPE is $ARCH; using $AMI_NAME"
 
 # --- launch jumphost ---------------------------------------------------------
-log "launching $INSTANCE_TYPE jumphost"
+# The instance shuts itself down after TTL_MINUTES, and shutdown means terminate,
+# so the TTL is enforced by EC2 even if this script never runs its trap again.
+USER_DATA="#!/bin/bash
+shutdown -h +${TTL_MINUTES}"
+log "launching $INSTANCE_TYPE jumphost (self-terminates after ${TTL_MINUTES}m)"
 INSTANCE_ID=""
 for attempt in $(seq 1 12); do
   INSTANCE_ID="$(aws ec2 run-instances --region "$REGION" \
     --image-id "$AMI" --instance-type "$INSTANCE_TYPE" \
     --iam-instance-profile "Name=$PROFILE" \
     --network-interfaces "AssociatePublicIpAddress=true,DeviceIndex=0,SubnetId=$SUBNET,Groups=$SERVICE_SG" \
+    --instance-initiated-shutdown-behavior terminate \
+    --user-data "$USER_DATA" \
     --metadata-options "HttpTokens=required" \
     --tag-specifications "ResourceType=instance,Tags=[{Key=Name,Value=phlaude-rds-shell},{Key=temporary,Value=true}]" \
     --query 'Instances[0].InstanceId' --output text 2>&1 || true)"
