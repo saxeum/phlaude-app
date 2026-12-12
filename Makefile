@@ -8,10 +8,10 @@ export GIT_COMMIT := $(SHA)
 COMPOSE := GIT_COMMIT=$(SHA) docker compose
 APP_URL := http://localhost:8080
 
-.PHONY: help up db down clean logs ps check-fresh test web-test verify install-hooks
+.PHONY: help up db down clean logs ps check-fresh test web-test web-e2e verify install-hooks mysql mysql-rds rds-shell dev-session
 
 help:
-	@grep -E '^[a-z-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-z0-9-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
 up: ## Rebuild and start db + app at the current commit, then check it is fresh
 	$(COMPOSE) up -d --build
@@ -65,8 +65,33 @@ test: ## Build and test the JVM app (what CI runs for `test`)
 web-test: ## Run the web tests (what CI runs for `web`)
 	cd web && npm ci && npm test && npm run build
 
-verify: test web-test check-fresh ## Everything CI checks, plus the local freshness guard
+dev-session: ## Mint a local login cookie without a Google round-trip (prints SESSION=...)
+	@scripts/dev-session.sh
+
+# A browser test needs a running stack, which CI has no way to provide, so like
+# check-fresh it is a no-op when nothing is up rather than a failure. Explicitly
+# skipped, not silently passed: it prints why, so a missing e2e is visible.
+web-e2e: ## End-to-end UI test: sign in with a minted session, create a customer (needs `make up` + vite)
+	@if ! curl -fsS -o /dev/null $(APP_URL)/actuator/health 2>/dev/null; then \
+		echo ">> web-e2e SKIPPED: backend not healthy on $(APP_URL) -- run: make up"; exit 0; \
+	fi; \
+	if ! curl -fsS -o /dev/null http://localhost:5173/ 2>/dev/null; then \
+		echo ">> web-e2e SKIPPED: vite not answering on :5173 -- run: cd web && npm run dev"; exit 0; \
+	fi; \
+	COOKIE=$$(scripts/dev-session.sh --cookie-only) || exit 1; \
+	DEV_SESSION_COOKIE=$$COOKIE node web/e2e/create-customer.mjs
+
+verify: test web-test web-e2e check-fresh ## Everything CI checks, plus the e2e and the local freshness guard
 
 install-hooks: ## Point git at the version-controlled hooks in .githooks
 	git config core.hooksPath .githooks
 	@echo ">> git hooks installed (core.hooksPath=.githooks)"
+
+mysql: ## Open a MySQL prompt on the local docker db (phlaude/phlaude)
+	@$(COMPOSE) exec db mysql -u phlaude -pphlaude phlaude
+
+mysql-rds: ## MySQL prompt on the private RDS via an SSM tunnel (BASTION_INSTANCE_ID=i-...)
+	@scripts/connect-rds.sh
+
+rds-shell: ## Provision a throwaway bastion + SSM tunnel, then a MySQL prompt on RDS
+	@scripts/mysql-prompt.sh
