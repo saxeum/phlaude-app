@@ -82,9 +82,73 @@ the API) instead of reaching the backend.
 To exercise the API alone, `make up` puts the backend on :8080; `curl` it
 directly. The front end is only needed for UI work.
 
-## Without touching the shared Google client
+## Signing in without Google: `make dev-session`
 
-If a Google round-trip is too much for occasional UI work, a `@Profile("local")`
-stub — a second filter chain that authenticates a fixed test user, with a seeded
-membership — avoids the console step and the secret. It does not exercise the
-real OAuth or CSRF path, and must never be reachable outside local development.
+For scripted UI work — a headless browser test that needs to be signed in — the
+Google round-trip is the wrong tool: it needs a registered redirect URI, a real
+account and a human. Instead, `scripts/dev-session.sh` mints the session directly.
+
+The BFF keeps its identity in a **Spring Session row**: a JDK-serialized
+`SecurityContext` in `SPRING_SESSION_ATTRIBUTES` (the blob begins `0xACED0005`).
+That is why a hand-written JSON or SQL row cannot stand in for one — the
+serialized form must match the running app's classes exactly. The script bridges
+that:
+
+1. It pulls the app's jars and classes out of the running container (so the
+   serialization matches the commit that is actually running — compiling against
+   a different build gives a mismatched class and a 500 on first use).
+2. Compiles `scripts/dev-session/MintSession.java` against that classpath and
+   serializes a `SecurityContext` for a seeded `OidcUser`.
+3. Writes the `SPRING_SESSION` / `SPRING_SESSION_ATTRIBUTES` rows, and prints the
+   cookie value — the base64 of the session id.
+
+```sh
+make dev-session              # mint for the Legacy owner in the db
+make dev-session              # ...or scripts/dev-session.sh <sub> <email>
+COOKIE=$(scripts/dev-session.sh --cookie-only)   # just the value
+curl -s -H "Cookie: SESSION=$COOKIE" http://localhost:8080/me
+```
+
+The resulting cookie authenticates curl, vite and a browser identically, because
+it is the same row a real login would have created. `active-tenant` is
+deliberately left unset: the app resolves it from `tenant_member` on every
+request, so a hand-written value there only risks a stale or malformed blob.
+
+**Local only.** The script refuses to run if `DB_URL` looks like RDS (writing a
+forged session into a shared database is an authentication bypass, not a
+fixture). Each invocation leaves one session row behind; they expire in an hour.
+
+An alternative once floated was a `@Profile("local")` filter chain that
+authenticates a fixed user. That would avoid the console step too, but it adds a
+second authentication path to the running app — code that must never be reachable
+outside local development. Minting a session instead keeps the app's only login
+path the real one, and the extra machinery lives entirely in a script.
+
+## UI end-to-end test: `make web-e2e`
+
+`make web-test` runs vitest in jsdom, where `fetch` is stubbed: it proves the
+request the app *builds*, not that vite proxies it, that the cookie authenticates
+it, or that CSRF accepts it. `make web-e2e` closes that gap with a real headless
+Chromium (from the Playwright cache on `CHROME`, or `/usr/bin/chromium`) driven
+over the Chrome DevTools Protocol by `web/e2e/driver.mjs` — no Playwright test
+dependency, just the four CDP calls it needs.
+
+It assumes the stack is already up (`make up`, plus the vite dev server), mints a
+session, then: loads the app, checks the shell authenticated, opens the form,
+creates a customer, asserts the row appears in the refresh, and deletes it again
+so repeated runs do not silt up the local table.
+
+```sh
+make up                       # db + app
+cd web && npm run dev         # in another pane
+make web-e2e                  # from the repo root
+```
+
+`make verify` runs it after `test` and `web-test`, before `check-fresh`. Because a
+browser test needs a running stack that CI cannot provide, it is a **no-op that
+says so** when the backend or vite is down (like `check-fresh`), not a failure —
+the line printed makes the skip visible rather than silent.
+
+The one trap worth knowing when writing more of these: a bare `<button>` is
+`type=submit`, so clicking "the button after the form" can hit **Sign out** first.
+The driver's `click(text, { form: true })` scopes the search to the form.
