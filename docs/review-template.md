@@ -54,16 +54,26 @@ Specifically confirm:
      expected output (paste the real successful output once you have run it).
      Make it runnable by someone else, not a description of what you did.
 
-     EVERY acceptance test has BOTH parts below. Part 1 is run here and its real
-     output pasted. Part 2 (post-merge) is verified against production, after the
-     deploy job applies — because apply only happens in CD, on merge, so new
-     state does not exist before then. If the change alters Terraform state or
-     anything relies on a Terraform output/resource, Part 2 is mandatory and must
-     check the new state in prod. See AGENTS.md ("Terraform changes"). -->
+     NAME THE ENVIRONMENT on every step: "local dev (docker)" or "deployed
+     (AWS/RDS)", or say it is environment-neutral (fmt, git show). dev and prod
+     do NOT hold the same data — assert a property or a delta ("present", "count
+     before +1"), not an absolute count measured in one environment. Name the
+     tool that reaches each: `make mysql` = dev, `make mysql-rds` = prod; curl
+     localhost = dev, curl https://api.phlaude.com = prod. When a check is about
+     which build runs, name the tag: local image GIT_COMMIT / `make check-fresh`
+     / /actuator/info vs the ECR tag / task-definition GIT_COMMIT. See AGENTS.md
+     ("Acceptance tests must name the environment").
 
-Prerequisites: …
+     EVERY acceptance test has BOTH parts below. Part 1 is run here (against dev)
+     and its real output pasted. Part 2 (post-merge) is verified against
+     production (AWS/RDS), after the deploy job applies — because apply only
+     happens in CD, on merge, so new state does not exist before then. If the
+     change alters Terraform state or anything relies on a Terraform
+     output/resource, Part 2 is mandatory and must check the new state in prod. -->
 
-### Part 1 — pre-merge (proven in this worktree)
+Prerequisites — and the environment(s) this test needs: …
+
+### Part 1 — pre-merge (proven in this worktree; against **local dev / docker** unless a step says otherwise)
 
 ### 1. …
 
@@ -81,11 +91,13 @@ Expected: …
 
 Expected: …
 
-### Part 2 — post-merge (verify against production once the deploy job is green)
+### Part 2 — post-merge (verify against **deployed AWS/RDS** once the deploy job is green)
 
-<!-- Mandatory for any change that alters Terraform state or relies on it. Give
-     the exact command and its expected result, run after the apply. If nothing
-     needs it, say so and why (e.g. "no Terraform state touched"). -->
+<!-- Mandatory for any change that alters Terraform state or relies on it. These
+     steps run against production, not your local stack: use `make mysql-rds`,
+     curl https://api.phlaude.com, aws cli against the real region. Give the exact
+     command and expected result. If nothing needs it, say so and why (e.g. "no
+     Terraform state touched", "no deployed-state dependency"). -->
 
 ### 1. …
 

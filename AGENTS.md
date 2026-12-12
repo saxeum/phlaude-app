@@ -92,6 +92,57 @@ a Terraform change the honest artifact is "here is the plan I reviewed, and here
 the command that will prove the applied state is what I said" — a review that stops
 at `validate` has verified the syntax of a change it never saw applied.
 
+## Acceptance tests must name the environment, and cannot assume dev == prod
+
+A check that does not say **where** it runs is not a check. The two environments
+this repo has are **not** interchangeable, and the acceptance test must be explicit
+about which one each step uses.
+
+| | local dev (docker) | deployed (AWS + RDS) |
+| --- | --- | --- |
+| reach the app | `http://localhost:8080` (or the vite origin :5173) | `https://api.phlaude.com` via CloudFront |
+| the database | `make mysql` — docker MySQL, `phlaude`/`phlaude` | `make mysql-rds` — the private RDS over an SSM bastion |
+| database state | whatever you seeded; **keep in mind it differs from prod** | the live data; different rows, different users |
+| image | a local docker image, `GIT_COMMIT` build arg = the git SHA | the ECR image, tag = the git SHA (immutable) |
+| service | `docker compose` on this machine | ECS tasks behind the ALB |
+
+Rules:
+
+- **State the environment for every step.** Write "**local dev (docker)**" or
+  "**deployed (AWS/RDS)**" on each part/step, or say the step is environment-neutral
+  (e.g. `terraform fmt`, `git show`). A reviewer must never have to guess.
+- **Never assume dev and prod hold the same data.** They differ: row counts, seeded
+  identities, tenants and users are not the same. So:
+  - assert a **property or a delta**, not an absolute count you saw in one
+    environment ("the new row is present", "the count after is the count before + 1"),
+    unless you `SELECT` the baseline first and say which environment it came from;
+  - mind it both ways: a fact true in dev (a seeded row, a migration already applied)
+    may be false in prod, and vice versa. A test that only passes in one is a bug in
+    the test, not in the change.
+  - the local DB is disposable (`make clean` destroys it) and may be behind (a
+    migration not yet run, fewer rows); the deployed DB is authoritative and holds
+    real users. Do not run destructive steps against prod to "make it match".
+- **Be explicit about image tags and the running build.** The ECR repository is
+  immutable and a tag is a git SHA; the local docker image carries the same SHA in
+  its `GIT_COMMIT` build arg. So when a check is about *which build is running*,
+  name the tag and say where it is read:
+  - local: `make check-fresh` compares the running container's `GIT_COMMIT`/HEAD,
+    and `/actuator/info` shows it;
+  - deployed: the task definition's `GIT_COMMIT` env (and the image tag) name the
+    SHA the service runs — check both agree with the commit you deployed.
+  Do not compare a local image tag to an ECR tag as if they were the same registry;
+  `deploy.sh` skips a build when the SHA already exists in ECR, which is correct and
+  not a sign the wrong image shipped.
+- **A pre-merge step runs in dev; anything about the deployed system is a post-merge
+  step.** If a check must see prod (new state, live data, the running ECS revision),
+  it belongs under **Part 2 — post-merge**, run after the deploy job, against AWS —
+  not against your local stack. Conversely, do not "verify" a prod change by
+  pointing the check at docker: that proves nothing about production.
+- **Name the tool that reaches each environment.** `make mysql` is dev; `make
+  mysql-rds` is prod. `curl localhost:8080` is dev; `curl https://api.phlaude.com`
+  is prod. Using the wrong one has silently invalidated reviews before — pick the
+  command whose name already says which environment it is.
+
 ## Before committing here
 
 - `make verify` runs the JVM tests, the web tests, the e2e (or a visible SKIP if
@@ -104,4 +155,7 @@ at `validate` has verified the syntax of a change it never saw applied.
 ## Local facts worth knowing
 
 - Local db is `phlaude`/`phlaude` on docker; `make mysql` opens a prompt.
+- The **deployed** db is reached with `make mysql-rds` (private RDS over an SSM
+  bastion, 3h self-terminating) — a different database, different data. Do not use
+  one prompt while intending the other.
 - A local login without Google: `make dev-session` (see `docs/local-development.md`).
