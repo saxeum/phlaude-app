@@ -59,6 +59,9 @@ crash.log
 
 # Generated session/document artifacts (rendered conversations, not source)
 *.pdf
+# ...but review PDFs are committed: they are the human-readable artifact that
+# rides with the PR. The sha-named file, not the review.md that produced it.
+!/review-*.pdf
 
 # Local environment files (may hold credentials)
 .env
@@ -67,3 +70,6 @@ crash.log
 # React front end
 web/node_modules/
 web/dist/
+
+# Agent review write-up (goes to the PR as text, not a committed file)
+review.md
