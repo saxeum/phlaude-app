@@ -2,9 +2,9 @@
 
 <!--
 Copy this file to `review.md` in the worktree root when the work is ready for
-review, fill every section, render it to `review-<shorthash>.pdf`, then stop and
-wait. `review.md` stays a gitignored temp file; the sha-named PDF is committed and
-is what the human reads. Do not push or open a PR until a human has said go; then
+review, fill every section, render it to `reviews/review-<shorthash>.pdf`, then
+stop and wait. `review.md` stays a gitignored temp file; the sha-named PDF is
+committed and is what the human reads. Do not push or open a PR until a human has said go; then
 `review.md` is added to the PR as its description (or first comment).
 
 Write it for a reviewer who has not been in your head: state what changed, rate

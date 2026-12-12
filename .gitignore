@@ -59,9 +59,10 @@ crash.log
 
 # Generated session/document artifacts (rendered conversations, not source)
 *.pdf
-# ...but review PDFs are committed: they are the human-readable artifact that
-# rides with the PR. The sha-named file, not the review.md that produced it.
-!/review-*.pdf
+# ...but review PDFs are committed, under reviews/: they are the human-readable
+# artifact that rides with the PR. The sha-named file, not the review.md that
+# produced it. The negation has to name the directory now the rule is scoped.
+!reviews/review-*.pdf
 
 # Local environment files (may hold credentials)
 .env
