@@ -34,6 +34,12 @@ echo ">> logging in to ECR (${REGISTRY})"
 aws ecr get-login-password --region "$REGION" \
   | docker login --username AWS --password-stdin "$REGISTRY"
 
+# The image extracts the layers of a jar and compiles nothing (see the
+# Dockerfile), so build the jar first. In CI the `test` job builds it and passes
+# it as an artifact; on a laptop this is that build.
+echo ">> building the jar"
+(cd "$ROOT" && ./mvnw -B -q -DskipTests package)
+
 echo ">> building ${REPO}:${TAG}"
 docker build --build-arg GIT_COMMIT="${TAG}" -t "${REPO}:${TAG}" "$ROOT"
 
