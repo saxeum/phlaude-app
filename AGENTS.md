@@ -49,6 +49,16 @@ run, and the sensitivity rating is the main thing they read. An agent that pushe
 first has decided that for them. Rate honestly — under-rating to look finished is
 the failure mode this exists to prevent.
 
+## Push and open PRs — but never merge
+
+Pushing a branch and opening the PR are the agent's job, once the human has said
+go (see the gate above). **Merging is not.** An agent **never merges a PR** and
+never enables auto-merge, however green the checks are: merging is the human's
+decision and theirs alone. A green CI is not permission to merge. Do not run
+`gh pr merge`, `git merge` into `master`, or push directly to `master`. When the
+work is ready and reviewed, push it, open the PR and stop there; if a merge is
+wanted, say so and let the human do it.
+
 ## Terraform changes: the acceptance test runs *after* the merge
 
 Apply happens only in CD: merging the PR **is** the push to master, and the
