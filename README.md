@@ -135,19 +135,28 @@ The app is packaged as a container and deployable to AWS ECS Fargate.
 
 ### Container
 
-`Dockerfile` is a multi-stage build:
+`Dockerfile` is a multi-stage build that **compiles nothing**:
 
-- **build stage**: `eclipse-temurin:27-jdk`, runs `./mvnw package`, then extracts
-  Spring Boot's **layers** (`java -Djarmode=tools ... extract --layers`).
-- **runtime stage**: `eclipse-temurin:27-jre` (no JDK), installs `curl` for the
-  health check, runs as a non-root user, and copies the layers so dependencies
-  form a cacheable image layer.
+- **layer stage**: `eclipse-temurin:27-jre` extracts Spring Boot's **layers**
+  (`java -Djarmode=tools ... extract --layers`) from the jar built outside the
+  image.
+- **runtime stage**: `eclipse-temurin:27-jre`, installs `curl` for the health
+  check, runs as a non-root user, and copies the layers so dependencies form a
+  cacheable image layer.
+
+The jar is the image's only input, built once — `./mvnw verify` in CI's `test`
+job, or `make jar` locally. Nothing is compiled in the image, so a commit is built
+by Maven once rather than once per job.
 
 ```sh
+make jar                                  # build the jar the image consumes
 docker build -t phlaude-app:local .
 docker run -p 8080:8080 phlaude-app:local
 curl localhost:8080/actuator/health
 ```
+
+`make smoke-image` does the whole thing — jar, image, then a throwaway MySQL and a
+wait on `/actuator/health/readiness`.
 
 JVM sizing in the image uses `-XX:MaxRAMPercentage=75.0` (heap tracks the
 container limit) and `-XX:+ExitOnOutOfMemoryError` (fail fast so ECS restarts).
@@ -176,7 +185,7 @@ that terminates TLS for the API at `https://api.phlaude.com`. DNS is managed in
 ```sh
 cd terraform
 terraform init
-./deploy.sh "$(git rev-parse HEAD)"                       # build and push
+make -C .. deploy                                        # build and push HEAD's image
 terraform apply -var image_tag="$(git rev-parse HEAD)"    # deploy that tag
 ```
 

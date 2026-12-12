@@ -73,6 +73,18 @@ jobs:
         if: needs.changes.outputs.code == 'true'
         run: ./mvnw -B --no-transfer-progress verify
 
+      # The jar this job just built is the image's only input: the image jobs
+      # extract its layers and compile nothing (see the Dockerfile). Sharing it
+      # means a commit is compiled once, not again in the image build and a third
+      # time on master.
+      - name: Upload the jar
+        if: needs.changes.outputs.code == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-jar
+          path: target/phlaude-app-1.0-SNAPSHOT.jar
+          retention-days: 1
+
   web:
     needs: changes
     if: needs.changes.outputs.code == 'true'
@@ -97,6 +109,51 @@ jobs:
       # Proves the tree that would be published builds. Publishing is the
       # deploy job's work, and only on master.
       - run: npm run build
+
+  # Build the image on the PR and smoke test it: boot it against a throwaway
+  # MySQL and wait for health. This is the pre-merge proof that the Dockerfile,
+  # entrypoint and fresh-schema Flyway run work — nothing else builds the image
+  # before merge, so a broken Dockerfile used to surface only in the deploy job,
+  # after the merge. No ECR push and no AWS credentials here; the throwaway
+  # database is private to the runner.
+  image:
+    # Consumes the jar the test job built, so it depends on it rather than
+    # compiling again. Still PR-only: on master the deploy job builds, smoke tests
+    # and pushes the same image.
+    needs: [changes, test]
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download the jar
+        if: needs.changes.outputs.code == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-jar
+          path: target
+
+      # buildx + the GitHub Actions cache for the image layers. The dependency
+      # layer is the expensive one and rarely changes, so a cache hit turns the
+      # build into seconds. `scope` keeps this cache separate from the deploy
+      # job's — the two otherwise evict each other.
+      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+        if: needs.changes.outputs.code == 'true'
+
+      - name: Build image
+        if: needs.changes.outputs.code == 'true'
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        with:
+          context: .
+          build-args: GIT_COMMIT=${{ github.sha }}
+          tags: phlaude-app:smoke
+          load: true
+          cache-from: type=gha,scope=image
+          cache-to: type=gha,mode=max,scope=image
+
+      - name: Smoke test (boot vs a throwaway MySQL, wait for health)
+        if: needs.changes.outputs.code == 'true'
+        run: scripts/smoke-image.sh phlaude-app:smoke
 
   terraform:
     needs: changes
@@ -145,6 +202,14 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # The jar the test job built. This job does not compile: it extracts the
+      # layers and pushes. A commit is built once, in `test`.
+      - name: Download the jar
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: app-jar
+          path: target
+
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: arn:aws:iam::619071335809:role/phlaude-app-deploy
@@ -186,8 +251,61 @@ jobs:
 
       # The task definition has to name an image that exists, so build and push
       # first. With an immutable repository this is the only write of the tag.
-      - name: Build and push image
-        run: ./terraform/deploy.sh "${GITHUB_SHA}"
+      # The commands run in the open (not behind a script) so the deploy is
+      # readable in the job log; the same build+smoke lives in `make smoke-image`
+      # and in the PR `image` job.
+      # buildx + GHA layer cache, same as the PR image job. A separate `scope`
+      # so the two jobs' caches do not evict each other.
+      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+
+      - name: ECR login and image facts
+        run: |
+          set -euo pipefail
+          REPO="$(terraform -chdir=terraform output -raw ecr_repository_url)"
+          REGION="$(terraform -chdir=terraform output -raw region)"
+          echo "REPO=$REPO" >> "$GITHUB_ENV"
+          echo "ECR_REGION=$REGION" >> "$GITHUB_ENV"
+          aws ecr get-login-password --region "$REGION" \
+            | docker login --username AWS --password-stdin "${REPO%%/*}"
+
+      # The repository is immutable and the tag is the commit SHA: a re-run (or a
+      # retry after a partial apply) finds the image already present and must not
+      # build or push it again.
+      - name: Does this commit's image already exist?
+        id: image
+        run: |
+          set -euo pipefail
+          if aws ecr describe-images --region "$ECR_REGION" \
+              --repository-name "${REPO##*/}" \
+              --image-ids imageTag="${GITHUB_SHA}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo ">> ${REPO}:${GITHUB_SHA} already exists; will skip build and push"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Build, smoke test the exact artifact that will deploy, then push.
+      - name: Build the image
+        if: steps.image.outputs.exists == 'false'
+        uses: docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83 # v6.18.0
+        with:
+          context: .
+          build-args: GIT_COMMIT=${{ github.sha }}
+          tags: ${{ env.REPO }}:${{ github.sha }}
+          load: true
+          cache-from: type=gha,scope=deploy
+          cache-to: type=gha,mode=max,scope=deploy
+
+      # Smoke test before the push, not after: a broken image must fail here, not
+      # after it is in ECR and the apply names it. Boots against a throwaway MySQL
+      # (never RDS) and waits for the health probe.
+      - name: Smoke test the image
+        if: steps.image.outputs.exists == 'false'
+        run: scripts/smoke-image.sh "${REPO}:${GITHUB_SHA}"
+
+      - name: Push the image
+        if: steps.image.outputs.exists == 'false'
+        run: docker push "${REPO}:${GITHUB_SHA}"
 
       # The pipeline is the only writer, except for IAM (see terraform/ci.tf).
       - name: Apply

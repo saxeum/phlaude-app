@@ -1,4 +1,8 @@
-target/
+# Ignore the whole build output, but the Spring Boot jar is now a build *input*
+# (the image extracts its layers; nothing is compiled in the image), so it must
+# reach the context.
+target/*
+!target/phlaude-app-1.0-SNAPSHOT.jar
 .git/
 .gitignore
 .idea/

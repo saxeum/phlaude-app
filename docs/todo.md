@@ -11,8 +11,9 @@ touches and how to tell it is done.
   from that state; the working tree no longer holds a live `terraform.tfstate`.
 - **Deploy through CI, not a laptop.** A push to `master` runs the `deploy` job
   in `.github/workflows/ci.yml`: `configure-aws-credentials` assumes
-  `phlaude-app-deploy` through OIDC, `deploy.sh` builds and pushes the commit's
-  image, and `terraform apply` applies the saved plan. The pipeline is the only
+  `phlaude-app-deploy` through OIDC, the job builds, smoke tests and pushes the
+  commit's image (its docker/aws commands run in the open, not behind a script),
+  and `terraform apply` applies the saved plan. The pipeline is the only
   writer, except IAM: `PowerUserAccess` (everything but `iam:*`) plus
   `iam:PassRole` on the execution role, so editing the two roles the stack owns
   is still a human apply. `terraform/ci.tf` trusts only this repository, only
@@ -22,8 +23,10 @@ touches and how to tell it is done.
 - **Immutable image tags.** `terraform/main.tf` sets
   `image_tag_mutability = "IMMUTABLE"`; `image_tag` is required and CI passes
   the git SHA, so a task definition revision always names the build it runs.
-  `deploy.sh` no longer touches ECS — its `us-east-1` fallback is gone with the
-  rest of the old roll logic.
+  the build/push path no longer touches ECS — its `us-east-1` fallback is gone
+  with the rest of the old roll logic. (`scripts/deploy.sh`, reached via
+  `make deploy`, is now an operator convenience only; CI runs the commands
+  directly.)
 - **Actuator was reachable from the internet.** `GET /actuator/health` answered
   200 publicly. Closed at the edge (PR #5) by a CloudFront function on
   `viewer-request`: every `/actuator*` path returns 404. The probes still serve

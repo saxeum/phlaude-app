@@ -1,15 +1,18 @@
 # syntax=docker/dockerfile:1
 
-# ---------- build stage ----------
-FROM eclipse-temurin:27-jdk AS build
+# ---------- layer stage ----------
+# Nothing is compiled here. The jar is built once — `./mvnw verify` in the CI
+# `test` job (test + package), or `make jar` locally — and handed in as
+# target/phlaude-app-1.0-SNAPSHOT.jar. Compiling here as well meant a commit was
+# built by Maven in the test job, again in this build, and a third time on
+# master; it also pulled the Maven distribution over the network on every build
+# (which Maven Central once rate-limited with an HTTP 429). This stage only
+# extracts the Spring Boot layers, so the rarely-changing dependency layer stays
+# cacheable on its own.
+FROM eclipse-temurin:27-jre AS build
 WORKDIR /workspace
-COPY . .
-# skip tests here; they run in CI. Add -DskipTests=false if you want them in-image.
-RUN ./mvnw -B -q clean package -DskipTests
-
-# extract Spring Boot layers for cacheable image layers
-WORKDIR /workspace/target
-RUN java -Djarmode=tools -jar phlaude-app-1.0-SNAPSHOT.jar extract --layers --launcher
+COPY target/phlaude-app-1.0-SNAPSHOT.jar app.jar
+RUN java -Djarmode=tools -jar app.jar extract --layers --launcher
 
 # ---------- runtime stage ----------
 FROM eclipse-temurin:27-jre
@@ -28,10 +31,10 @@ RUN apt-get update \
  && useradd --system --uid 1001 appuser
 
 # copy layers least-changed to most-changed for best cache reuse
-COPY --from=build /workspace/target/phlaude-app-1.0-SNAPSHOT/dependencies/ ./
-COPY --from=build /workspace/target/phlaude-app-1.0-SNAPSHOT/spring-boot-loader/ ./
-COPY --from=build /workspace/target/phlaude-app-1.0-SNAPSHOT/snapshot-dependencies/ ./
-COPY --from=build /workspace/target/phlaude-app-1.0-SNAPSHOT/application/ ./
+COPY --from=build /workspace/app/dependencies/ ./
+COPY --from=build /workspace/app/spring-boot-loader/ ./
+COPY --from=build /workspace/app/snapshot-dependencies/ ./
+COPY --from=build /workspace/app/application/ ./
 
 USER appuser
 EXPOSE 8080

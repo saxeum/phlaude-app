@@ -8,12 +8,12 @@ export GIT_COMMIT := $(SHA)
 COMPOSE := GIT_COMMIT=$(SHA) docker compose
 APP_URL := http://localhost:8080
 
-.PHONY: help up db down clean logs ps check-fresh test web-test web-e2e verify install-hooks mysql mysql-rds dev-session
+.PHONY: help up db down clean logs ps check-fresh test web-test web-e2e verify install-hooks mysql mysql-rds dev-session jar build-image smoke-image deploy
 
 help:
 	@grep -E '^[a-z0-9-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
 
-up: ## Rebuild and start db + app at the current commit, then check it is fresh
+up: jar ## Rebuild and start db + app at the current commit, then check it is fresh
 	$(COMPOSE) up -d --build
 	@$(MAKE) --no-print-directory wait-healthy
 	@echo ">> app: $(APP_URL)"
@@ -33,6 +33,30 @@ logs: ## Tail the app logs
 
 ps: ## Show the stack
 	$(COMPOSE) ps
+
+# The image's only input: the Spring Boot jar. Nothing is compiled in the image
+# (see the Dockerfile), so the jar must exist before `docker build`. `make test`
+# builds the same jar as part of `verify`; this target is the skip-tests variant
+# for a quick image.
+jar: ## Build the Spring Boot jar (the image's input; no Maven in the image)
+	./mvnw -B --no-transfer-progress -DskipTests package
+
+# Build the image this commit would deploy, tagged with the git SHA. What CI
+# builds; run it locally to reproduce a failure without pushing.
+build-image: jar ## Build the app image at HEAD (tag = git SHA)
+	docker build --build-arg GIT_COMMIT=$(SHA) -t phlaude-app:$(SHA) .
+
+# Boot the image against a throwaway MySQL and wait for the health probe. The
+# only database it touches: never the compose db, never RDS. This is the
+# pre-merge proof that the image starts and serves; PRs run it in CI.
+smoke-image: build-image ## Boot the image vs a throwaway MySQL and check health
+	scripts/smoke-image.sh phlaude-app:$(SHA)
+
+# Build and push to ECR (operator convenience). CI runs its own docker/aws
+# commands directly; this wraps them for a laptop. Needs terraform outputs and
+# AWS credentials.
+deploy: ## Build and push the image at HEAD to ECR
+	scripts/deploy.sh $(SHA)
 
 # Block a commit/push when the running app is not the commit you are on — the
 # stale-image trap that hid a schema change. A no-op when nothing is running.
