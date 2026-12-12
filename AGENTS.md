@@ -49,6 +49,49 @@ run, and the sensitivity rating is the main thing they read. An agent that pushe
 first has decided that for them. Rate honestly — under-rating to look finished is
 the failure mode this exists to prevent.
 
+## Terraform changes: the acceptance test runs *after* the merge
+
+Apply happens only in CD: merging the PR **is** the push to master, and the
+`deploy` job then runs `terraform apply`. There is no manual apply and no second
+environment, so any check that reads the new state cannot pass before the merge —
+the state does not exist yet. Do not pretend otherwise, and do not silently drop
+the check.
+
+**Rule:** if a change alters Terraform state, or anything relies on a Terraform
+output/resource, the review **must** include an explicit **post-merge acceptance
+test of the new state in production**. This is not optional and it is not a
+"nice to have later" — it is the evidence that the change worked, and the review
+is where it is defined and owned.
+
+- **Split the acceptance test by when it can be proven.** A `## Acceptance test`
+  section has two parts, labelled:
+  - **Pre-merge (proven here):** `fmt`, `validate`, `terraform plan` diff, and any
+    test that needs no new state. Run these and paste the real output, as always.
+  - **Post-merge (verify against prod):** every check that reads the new state —
+    a new output value, a resource that should now exist/reach, an env var on the
+    task definition, an alarm or topic that should be wired, the object the state
+    should now point at. Give the exact command and its expected result, to be run
+    **after** the deploy job goes green.
+- **Say which is which.** An unlabelled "acceptance test" that quietly covers only
+  the pre-merge half is the failure this rule exists to prevent. If a check needs
+  new state, it belongs under *Post-merge*, spelled out.
+- **A change that relies on Terraform is included.** If the code depends on an
+  output/resource (a hostname, an ARN, a bucket), the post-merge test covers that
+  dependency too, not just the resource's own existence.
+- **Irreversible changes are a different class.** Anything that `forces
+  replacement` or destroys data (a certificate swap, a subnet move, a destructive
+  migration) needs the post-merge check named up front **and** the rollback or
+  maintenance-window step, the way #74 was handled. "Verify after apply" on an
+  irreversible change is not the same risk as on an additive one — say so.
+- **Report the post-merge result.** Once the deploy job has applied, run the
+  post-merge checks and report the real output back on the PR (a comment is fine).
+  The change is not verified until that is done.
+
+Why: merging is the deploy, and the review is the last place a human decides. For
+a Terraform change the honest artifact is "here is the plan I reviewed, and here is
+the command that will prove the applied state is what I said" — a review that stops
+at `validate` has verified the syntax of a change it never saw applied.
+
 ## Before committing here
 
 - `make verify` runs the JVM tests, the web tests, the e2e (or a visible SKIP if

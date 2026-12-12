@@ -52,9 +52,18 @@ Specifically confirm:
 
 <!-- Prerequisites, then numbered steps. Each step: the command, and the exact
      expected output (paste the real successful output once you have run it).
-     Make it runnable by someone else, not a description of what you did. -->
+     Make it runnable by someone else, not a description of what you did.
+
+     EVERY acceptance test has BOTH parts below. Part 1 is run here and its real
+     output pasted. Part 2 (post-merge) is verified against production, after the
+     deploy job applies — because apply only happens in CD, on merge, so new
+     state does not exist before then. If the change alters Terraform state or
+     anything relies on a Terraform output/resource, Part 2 is mandatory and must
+     check the new state in prod. See AGENTS.md ("Terraform changes"). -->
 
 Prerequisites: …
+
+### Part 1 — pre-merge (proven in this worktree)
 
 ### 1. …
 
@@ -65,6 +74,20 @@ Prerequisites: …
 Expected: …
 
 ### 2. …
+
+```sh
+…
+```
+
+Expected: …
+
+### Part 2 — post-merge (verify against production once the deploy job is green)
+
+<!-- Mandatory for any change that alters Terraform state or relies on it. Give
+     the exact command and its expected result, run after the apply. If nothing
+     needs it, say so and why (e.g. "no Terraform state touched"). -->
+
+### 1. …
 
 ```sh
 …
