@@ -8,7 +8,7 @@ export GIT_COMMIT := $(SHA)
 COMPOSE := GIT_COMMIT=$(SHA) docker compose
 APP_URL := http://localhost:8080
 
-.PHONY: help up db down clean logs ps check-fresh test web-test web-e2e verify install-hooks mysql mysql-rds rds-shell dev-session
+.PHONY: help up db down clean logs ps check-fresh test web-test web-e2e verify install-hooks mysql mysql-rds dev-session
 
 help:
 	@grep -E '^[a-z0-9-]+:.*?##' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -90,8 +90,5 @@ install-hooks: ## Point git at the version-controlled hooks in .githooks
 mysql: ## Open a MySQL prompt on the local docker db (phlaude/phlaude)
 	@$(COMPOSE) exec db mysql -u phlaude -pphlaude phlaude
 
-mysql-rds: ## MySQL prompt on the private RDS via an SSM tunnel (BASTION_INSTANCE_ID=i-...)
-	@scripts/connect-rds.sh
-
-rds-shell: ## Provision a throwaway bastion + SSM tunnel, then a MySQL prompt on RDS
+mysql-rds: ## MySQL prompt on the private RDS: provisions a throwaway bastion + SSM tunnel
 	@scripts/mysql-prompt.sh

@@ -185,14 +185,18 @@ and applies with that tag.
 
 ### Reaching the database
 
-RDS lives in the private subnets and admits only the service security group. Two
-helpers stand up a throwaway EC2 jumphost in that VPC, carry the service SG, and
-port-forward 3306 over SSM Session Manager (cleaning up on exit):
+RDS lives in the private subnets and admits only the service security group, so
+there is no direct route from a laptop. `mysql-prompt.sh` stands up a throwaway
+EC2 jumphost in that VPC, carries the service SG, port-forwards 3306 over SSM
+Session Manager, and drops you into a prompt:
 
 ```sh
-./scripts/mysql-prompt.sh        # interactive MySQL prompt on RDS
-./scripts/connect-rds.sh         # same, but hands you the connection details
+make mysql-rds                   # or: ./scripts/mysql-prompt.sh
 ```
+
+It tears the jumphost down on exit, and as a backstop the instance
+self-terminates after `TTL_MINUTES` (default 180), so an interrupted run cannot
+strand an instance.
 
 ## Editor / IDE setup (Zed, VS Code, Eclipse)
 
