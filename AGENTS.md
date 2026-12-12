@@ -27,10 +27,12 @@ do **not** push and do **not** open a PR. First produce a review for a human:
 2. Fill in every section: what changed, a sensitivity rating, whether it needs
    careful human review and where, an acceptance test with copy-pasteable commands
    and their exact expected output, and the known limitations.
-3. Render it to PDF with the local script, sha in the name, and **commit the PDF**:
-   `~/.local/bin/md2pdf.sh review.md -o review-$(git rev-parse --short HEAD).pdf`.
+3. Render it to PDF with the local script, sha in the name, into `reviews/`, and
+   **commit the PDF**:
+   `~/.local/bin/md2pdf.sh review.md -o reviews/review-$(git rev-parse --short HEAD).pdf`.
    The PDF is the artifact the human reads; commit it (see the note below), unlike
-   the `review.md` that produced it.
+   the `review.md` that produced it. All reviews live in `reviews/`, one file per
+   change, named for the commit.
 4. Run the acceptance test yourself and paste the real output — do not describe
    what should happen.
 5. Report the rating, the PDF path, and the review path to the person, and **stop**.
@@ -41,8 +43,8 @@ first comment). If they ask for changes, revise the branch and the review, and
 wait again.
 
 `review.md` is ignored and the PDF is committed, so `.gitignore` needs a negation
-after any blanket `*.pdf` rule (`!/review-*.pdf`); check the PDF is actually tracked
-rather than `git add -f`-ing it.
+after any blanket `*.pdf` rule (`!reviews/review-*.pdf`); check the PDF is actually
+tracked rather than `git add -f`-ing it.
 
 Why the gate: the review is where a person decides whether the change is safe to
 run, and the sensitivity rating is the main thing they read. An agent that pushes
