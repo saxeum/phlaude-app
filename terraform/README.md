@@ -64,7 +64,7 @@ export CLOUDFLARE_API_TOKEN=...   # Zone:Read + DNS:Edit on the zone
 # Build and push this commit's image, then apply that exact tag. The tag is the
 # commit, not `latest`: the repository is immutable, so a task definition
 # revision always names the build it runs.
-./deploy.sh "$(git rev-parse HEAD)"
+make -C .. deploy
 terraform apply -var image_tag="$(git rev-parse HEAD)"
 
 # After the first deploy, a merge to master does both: CI builds the SHA image

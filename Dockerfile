@@ -3,7 +3,22 @@
 # ---------- build stage ----------
 FROM eclipse-temurin:27-jdk AS build
 WORKDIR /workspace
-COPY . .
+
+# The wrapper and the POM first. These change rarely, so the Maven distribution
+# and the dependency cache they pull live in a layer that survives a source edit.
+# Copying the whole tree up front (the earlier order) busted this layer on every
+# change and re-downloaded Maven and all dependencies each build — slow, and it
+# rate-limits against Maven Central (a 429 failed one build). Pairs with the
+# buildx/GHA cache in ci.yml.
+COPY mvnw .
+COPY .mvn .mvn
+COPY pom.xml .
+RUN ./mvnw -B --no-transfer-progress dependency:go-offline
+
+# Then the sources. The openapi codegen plugin reads
+# src/main/resources/openapi/customers.yaml during generate-sources, so the tree
+# has to be present before the package step.
+COPY src src
 # skip tests here; they run in CI. Add -DskipTests=false if you want them in-image.
 RUN ./mvnw -B -q clean package -DskipTests
 

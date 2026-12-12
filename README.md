@@ -176,7 +176,7 @@ that terminates TLS for the API at `https://api.phlaude.com`. DNS is managed in
 ```sh
 cd terraform
 terraform init
-./deploy.sh "$(git rev-parse HEAD)"                       # build and push
+make -C .. deploy                                        # build and push HEAD's image
 terraform apply -var image_tag="$(git rev-parse HEAD)"    # deploy that tag
 ```
 
